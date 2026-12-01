@@ -1,0 +1,416 @@
+{
+  "source": "https://www.koreabaseball.com/Schedule/GameCenter/Main.aspx",
+  "selection": "2026-06-07 한화 9:8 롯데 리뷰",
+  "game": {
+    "gameId": "20260607HHLT0",
+    "date": "20260607",
+    "homeTeamId": 7,
+    "awayTeamId": 9,
+    "homeScore": 8,
+    "awayScore": 9,
+    "status": "final"
+  },
+  "box": {
+    "awayBatters": [
+      {
+        "name": "오재원",
+        "playerCode": "56754",
+        "ab": 6,
+        "hit": 4,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "페라자",
+        "playerCode": "54730",
+        "ab": 4,
+        "hit": 3,
+        "rbi": 3,
+        "hr": 1,
+        "bb": 1,
+        "kk": 0
+      },
+      {
+        "name": "박정현",
+        "playerCode": "50709",
+        "ab": 0,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 0
+      },
+      {
+        "name": "문현빈",
+        "playerCode": "53764",
+        "ab": 6,
+        "hit": 1,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 0
+      },
+      {
+        "name": "노시환",
+        "playerCode": "69737",
+        "ab": 6,
+        "hit": 1,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 2
+      },
+      {
+        "name": "김태연",
+        "playerCode": "66704",
+        "ab": 5,
+        "hit": 3,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "허인서",
+        "playerCode": "52764",
+        "ab": 4,
+        "hit": 1,
+        "rbi": 1,
+        "hr": 0,
+        "bb": 1,
+        "kk": 2
+      },
+      {
+        "name": "황영묵",
+        "playerCode": "54795",
+        "ab": 4,
+        "hit": 1,
+        "rbi": 2,
+        "hr": 0,
+        "bb": 1,
+        "kk": 1
+      },
+      {
+        "name": "이원석",
+        "playerCode": "68700",
+        "ab": 4,
+        "hit": 1,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 0
+      },
+      {
+        "name": "이진영",
+        "playerCode": "66657",
+        "ab": 1,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "심우준",
+        "playerCode": "64006",
+        "ab": 4,
+        "hit": 1,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 1,
+        "kk": 3
+      }
+    ],
+    "awayPitchers": [
+      {
+        "name": "황준서",
+        "pcode": "54729",
+        "playerCode": null,
+        "inn": "2",
+        "hit": 5,
+        "bb": 0,
+        "kk": 1,
+        "er": 2
+      },
+      {
+        "name": "박준영",
+        "pcode": "52731",
+        "playerCode": null,
+        "inn": "0 ⅔",
+        "hit": 2,
+        "bb": 2,
+        "kk": 0,
+        "er": 2
+      },
+      {
+        "name": "윤산흠",
+        "pcode": "69213",
+        "playerCode": null,
+        "inn": "2 ⅓",
+        "hit": 2,
+        "bb": 0,
+        "kk": 0,
+        "er": 0
+      },
+      {
+        "name": "박상원",
+        "pcode": "67703",
+        "playerCode": null,
+        "inn": "1",
+        "hit": 0,
+        "bb": 0,
+        "kk": 2,
+        "er": 0
+      },
+      {
+        "name": "조동욱",
+        "pcode": "54768",
+        "playerCode": null,
+        "inn": "1",
+        "hit": 0,
+        "bb": 0,
+        "kk": 1,
+        "er": 0
+      },
+      {
+        "name": "정우주",
+        "pcode": "55743",
+        "playerCode": null,
+        "inn": "0 ⅓",
+        "hit": 0,
+        "bb": 2,
+        "kk": 0,
+        "er": 2
+      },
+      {
+        "name": "이민우",
+        "pcode": "65616",
+        "playerCode": null,
+        "inn": "0 ⅔",
+        "hit": 2,
+        "bb": 0,
+        "kk": 0,
+        "er": 1
+      },
+      {
+        "name": "박준영",
+        "pcode": "56709",
+        "playerCode": null,
+        "inn": "2",
+        "hit": 2,
+        "bb": 2,
+        "kk": 1,
+        "er": 1
+      }
+    ],
+    "homeBatters": [
+      {
+        "name": "황성빈",
+        "playerCode": "50500",
+        "ab": 6,
+        "hit": 2,
+        "rbi": 1,
+        "hr": 0,
+        "bb": 0,
+        "kk": 0
+      },
+      {
+        "name": "고승민",
+        "playerCode": "69517",
+        "ab": 6,
+        "hit": 2,
+        "rbi": 1,
+        "hr": 1,
+        "bb": 0,
+        "kk": 0
+      },
+      {
+        "name": "레이예스",
+        "playerCode": "54529",
+        "ab": 4,
+        "hit": 1,
+        "rbi": 1,
+        "hr": 0,
+        "bb": 1,
+        "kk": 0
+      },
+      {
+        "name": "김동혁",
+        "playerCode": "52504",
+        "ab": 0,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 1,
+        "kk": 0
+      },
+      {
+        "name": "나승엽",
+        "playerCode": "51551",
+        "ab": 1,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "최항",
+        "playerCode": "62884",
+        "ab": 4,
+        "hit": 2,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "김세민",
+        "playerCode": "52514",
+        "ab": 0,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 0
+      },
+      {
+        "name": "전민재",
+        "playerCode": "68205",
+        "ab": 5,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 1,
+        "kk": 0
+      },
+      {
+        "name": "김민성",
+        "playerCode": "77564",
+        "ab": 3,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 2,
+        "kk": 0
+      },
+      {
+        "name": "손호영",
+        "playerCode": "50150",
+        "ab": 2,
+        "hit": 2,
+        "rbi": 1,
+        "hr": 0,
+        "bb": 1,
+        "kk": 0
+      },
+      {
+        "name": "조세진",
+        "playerCode": "52516",
+        "ab": 4,
+        "hit": 2,
+        "rbi": 1,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "정보근",
+        "playerCode": "68518",
+        "ab": 1,
+        "hit": 0,
+        "rbi": 0,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "손성빈",
+        "playerCode": "51528",
+        "ab": 3,
+        "hit": 1,
+        "rbi": 1,
+        "hr": 0,
+        "bb": 0,
+        "kk": 1
+      },
+      {
+        "name": "장두성",
+        "playerCode": "68507",
+        "ab": 2,
+        "hit": 1,
+        "rbi": 1,
+        "hr": 0,
+        "bb": 0,
+        "kk": 0
+      }
+    ],
+    "homePitchers": [
+      {
+        "name": "비슬리",
+        "pcode": "56523",
+        "playerCode": null,
+        "inn": "5",
+        "hit": 10,
+        "bb": 2,
+        "kk": 5,
+        "er": 5
+      },
+      {
+        "name": "현도훈",
+        "pcode": "68260",
+        "playerCode": null,
+        "inn": "1",
+        "hit": 3,
+        "bb": 0,
+        "kk": 1,
+        "er": 2
+      },
+      {
+        "name": "김원중",
+        "pcode": "62528",
+        "playerCode": null,
+        "inn": "1",
+        "hit": 1,
+        "bb": 0,
+        "kk": 0,
+        "er": 0
+      },
+      {
+        "name": "홍민기",
+        "pcode": "50596",
+        "playerCode": null,
+        "inn": "1",
+        "hit": 1,
+        "bb": 0,
+        "kk": 1,
+        "er": 0
+      },
+      {
+        "name": "최준용",
+        "pcode": "50556",
+        "playerCode": null,
+        "inn": "1 ⅔",
+        "hit": 1,
+        "bb": 2,
+        "kk": 4,
+        "er": 0
+      },
+      {
+        "name": "박정민",
+        "pcode": "56536",
+        "playerCode": null,
+        "inn": "0 ⅓",
+        "hit": 0,
+        "bb": 0,
+        "kk": 0,
+        "er": 0
+      }
+    ]
+  },
+  "identityProvenance": "IDs retained from previously captured source fixture; KBO displayed names and pitching order independently matched; duplicate Park IDs require reviewer verification",
+  "hbpEvidence": "bottom 9 Son Ho-young HBP and bottom 10 Choi Hang HBP: last Park (9.3 start); top 8 Peraza HBP: Hong Min-gi (8.9 start)",
+  "statDifferencesFromPriorFixture": []
+}

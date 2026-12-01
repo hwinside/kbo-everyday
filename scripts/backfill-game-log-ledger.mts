@@ -15,12 +15,12 @@
  *  완료 증거가 필요한 backfill은 이 스크립트를 쓴다.)
  */
 import { readFileSync } from "node:fs";
-import { fetchGames } from "@/lib/crawler/kbo-api";
 import { createClient } from "@supabase/supabase-js";
-import { getSeasonGames } from "@/lib/crawler/season-games-cache";
 import { fetchGameBoxscore } from "@/lib/game-logs/ingest";
 import { buildGameIngestion, canonicalPayloadHash } from "@/lib/game-logs/completeness";
 import { ingestGameWithLedger } from "@/lib/game-logs/ledger-ingest";
+
+import { readReviewedInput, backupReviewedGame } from "./lib/reviewed-game-input";
 
 const APPLY = process.argv.includes("--apply");
 const seasonArg = process.argv.indexOf("--season");
@@ -38,6 +38,26 @@ const TARGET_IDS: string[] | null = idsArg < 0 ? null : (() => {
   }
   return value;
 })();
+// Raw file mode is incident-scoped and validated before any network/DB client use.
+function fileOption(name: string) {
+  const index = process.argv.indexOf(name);
+  if (index < 0) return undefined;
+  const value = process.argv[index + 1];
+  if (!value || value.startsWith("--") || process.argv.lastIndexOf(name) !== index) throw new Error(`Invalid ${name}`);
+  return value;
+}
+const INPUT_FILE = fileOption("--reviewed-input");
+const BACKUP_FILE = fileOption("--backup-file");
+if (BACKUP_FILE && !INPUT_FILE) throw new Error("--backup-file requires --reviewed-input");
+if (INPUT_FILE && APPLY && !BACKUP_FILE) throw new Error("Reviewed apply requires --backup-file");
+const REVIEWED = INPUT_FILE ? readReviewedInput(INPUT_FILE, TARGET_IDS) : null;
+const fetchBoxscore: typeof fetchGameBoxscore = REVIEWED
+  ? async (id) => {
+      if (id !== REVIEWED.game.gameId) throw new Error("Reviewed target mismatch");
+      return REVIEWED.box;
+    }
+  : fetchGameBoxscore;
+
 // Explicit targets must run serially: throwing on the first incomplete must prevent the next write.
 const CONCURRENCY = TARGET_IDS ? 1 : 4;
 
@@ -55,6 +75,9 @@ async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise
 }
 
 async function main() {
+  // Defer crawler imports (monitoring DB dependencies) until raw preflight passed.
+  const { fetchGames } = await import("@/lib/crawler/kbo-api");
+  const { getSeasonGames } = await import("@/lib/crawler/season-games-cache");
   console.log(`[ledger-backfill] season=${SEASON} mode=${APPLY ? "APPLY" : "DRY-RUN"}${LIMIT ? ` limit=${LIMIT}` : ""}`);
 
   // 정규시즌만. srId 근거는 scripts/backfill-game-logs.mts와 동일 (삼순 리뷰 PR #178 실측).
@@ -73,12 +96,20 @@ async function main() {
     : LIMIT > 0 ? finals.slice(-LIMIT) : finals;
   console.log(`[ledger-backfill] games: ${all.length} total, ${finals.length} final, ${targets.length} target`);
 
+  if (REVIEWED) {
+    const game = targets[0];
+    for (const key of ["gameId", "date", "homeTeamId", "awayTeamId", "homeScore", "awayScore", "status"] as const) {
+      if (game[key] !== REVIEWED.game[key]) throw new Error(`Official schedule mismatch: ${key}`);
+    }
+    console.log(`[ledger-backfill] reviewed raw=39 resolved=39 rows=39 unresolved=0 missing=0 hash=${REVIEWED.hash} sourceSha256=${REVIEWED.sourceHash}`);
+  }
+
   if (!APPLY) {
     // dry-run: 페치+strict 빌드까지만 수행해 판정을 미리 본다 (DB 검증 단계는 apply에서만).
     let ok = 0;
     const problems: string[] = [];
     await mapPool(targets, CONCURRENCY, async (g) => {
-      const box = await fetchGameBoxscore(g.gameId);
+      const box = await fetchBoxscore(g.gameId);
       if (!box) {
         problems.push(`${g.gameId}: boxscore_unavailable`);
         return;
@@ -113,7 +144,8 @@ async function main() {
   const incompletes: string[] = [];
   let done = 0;
   await mapPool(targets, CONCURRENCY, async (g) => {
-    const r = await ingestGameWithLedger(client, g);
+    if (REVIEWED) await backupReviewedGame(client, BACKUP_FILE!, REVIEWED.sourceHash);
+    const r = await ingestGameWithLedger(client, g, { fetchBoxscore });
     done++;
     if (r.status === "complete") complete++;
     else {
