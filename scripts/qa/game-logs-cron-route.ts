@@ -23,6 +23,9 @@ async function check(incompleteCount: number, gamesFailed = 0, dateFailed = fals
   const failedDates = dateFailed ? [{ date: "20261002", error: "fixture fetch failure" }] : [];
   const mocks: Record<string, unknown> = {
     "next/server": { NextResponse },
+    // Keep these ingestion scenarios inside the season; the production route's
+    // season boundary is an independent dependency, not an ingestion result.
+    "@/lib/crawler/naver-games": { isOutsideConfirmedRegularSeason: () => false },
     "@/lib/supabase/admin": { supabaseAdmin: {} },
     "@/lib/admin/job-logger": {
       startJob: async () => "fixture-job",
