@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import june7 from "./fixtures/game-log-20260607HHLT0.json";
 import { resolveBoxscorePlayer } from "@/lib/game-logs/resolve-boxscore-player";
 import { buildGameLogRows, type GameBoxscore } from "@/lib/game-logs/ingest";
 import { buildGameIngestion } from "@/lib/game-logs/completeness";
@@ -44,4 +45,24 @@ assert.equal(buildGameIngestion(game,invalid).unresolved.length,1);
 assert.equal(buildGameLogRows(game,invalid).length,1);
 // A pitcher legitimately batting must not be rejected by roster position.
 assert.equal(buildGameIngestion(game,{...box,awayBatters:[batter("김태훈","62360")],awayPitchers:[]}).rows[0]?.kbo_id,"62360");
+// Production incident: two same-team, same-role names were collapsed; fractional
+// innings in the old persisted rows were truncated. Replay the captured provider
+// payload through the real strict builder, preserving ID-to-stat binding.
+for (const awayPitchers of [june7.box.awayPitchers, [...june7.box.awayPitchers].reverse()]) {
+  const repaired = buildGameIngestion(june7.game as KboGame, {...june7.box, awayPitchers});
+  assert.equal(repaired.rawRowCount, 39);
+  assert.equal(repaired.resolvedRowCount, 39);
+  assert.equal(repaired.rows.length, 39);
+  assert.deepEqual(repaired.unresolved, []);
+  assert.deepEqual(repaired.missingFields, []);
+  for (const [id, outs, er, k] of [["52731", 2, 2, 0], ["56709", 6, 1, 1]] as const) {
+    const row = repaired.rows.find(r => r.kbo_id === id && r.player_type === "pitcher");
+    assert.ok(row);
+    assert.deepEqual([row.ip_outs, row.er, row.k], [outs, er, k]);
+  }
+  for (const teamId of [7, 9]) {
+    assert.equal(repaired.rows.filter(r => r.team_id === teamId && r.player_type === "pitcher")
+      .reduce((sum, r) => sum + r.ip_outs, 0), 30);
+  }
+}
 console.log("PASS game-log-player-identity");
