@@ -26,9 +26,12 @@ export function readReviewedInput(path: string, ids: string[] | null) {
 
 /** Read-only DB queries, then exclusive local backup. No overwrite or DB write. */
 export async function backupReviewedGame(client: SupabaseClient, path: string, sourceHash: string) {
-  const rows = await client.from("player_game_logs").select("*").eq("game_id", REVIEWED_GAME);
+  // Limits exceed expected counts: excess rows must fail, never truncate to 38/1.
+  // query-guard: bounded -- one fixed game; cap 100 exceeds required baseline 38, excess aborts before writes.
+  const rows = await client.from("player_game_logs").select("*").eq("game_id", REVIEWED_GAME).limit(100);
   if (rows.error || !rows.data) throw new Error("Failed reading target rows for backup");
-  const ledger = await client.from("player_game_log_ingestions").select("*").eq("game_id", REVIEWED_GAME);
+  // query-guard: bounded -- one fixed game ledger; cap 2 detects any violation of the required single-row baseline.
+  const ledger = await client.from("player_game_log_ingestions").select("*").eq("game_id", REVIEWED_GAME).limit(2);
   if (ledger.error || !ledger.data || ledger.data.length !== 1 || rows.data.length !== 38) throw new Error("Backup baseline changed: expected 38 rows and one ledger; stop for re-review");
   const text = JSON.stringify({ gameId: REVIEWED_GAME, capturedAt: new Date().toISOString(), sourceHash, expectedHash: REVIEWED_HASH, rows: rows.data, ledger: ledger.data }, null, 2) + "\n";
   writeFileSync(path, text, { flag: "wx", mode: 0o600 });

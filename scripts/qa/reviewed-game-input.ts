@@ -29,14 +29,31 @@ async function main() {
     assert.match(run.stderr, /Reviewed input strict count\/identity\/fields\/hash mismatch/);
     assert.equal(existsSync(`${dir}/never.json`), false);
     let fail = false;
-    const client = { from(table: string) { return { select() { return { async eq(key: string, id: string) {
+    let rowCount = 38;
+    let ledgerCount = 1;
+    const client = { from(table: string) { return { select() { return { eq(key: string, id: string) {
       assert.equal(key, "game_id"); assert.equal(id, REVIEWED_GAME);
-      return { data: Array.from({ length: table === "player_game_logs" ? 38 : 1 }, () => ({ game_id: id })), error: fail ? { message: "read failed" } : null };
+      return { async limit(cap: number) {
+        assert.equal(cap, table === "player_game_logs" ? 100 : 2);
+        const count = table === "player_game_logs" ? rowCount : ledgerCount;
+        return { data: Array.from({ length: Math.min(count, cap) }, () => ({ game_id: id })), error: fail ? { message: "read failed" } : null };
+      } };
     } }; } }; } } as unknown as SupabaseClient;
     const backup = `${dir}/backup.json`;
     await backupReviewedGame(client, backup, valid.sourceHash);
     assert.equal(JSON.parse(readFileSync(backup, "utf8")).rows.length, 38);
     await assert.rejects(backupReviewedGame(client, backup, valid.sourceHash), /EEXIST/);
+    for (const count of [37, 39, 101]) {
+      rowCount = count;
+      const path = `${dir}/baseline-${count}.json`;
+      await assert.rejects(backupReviewedGame(client, path, valid.sourceHash), /baseline changed/);
+      assert.equal(existsSync(path), false);
+    }
+    rowCount = 38;
+    ledgerCount = 2;
+    await assert.rejects(backupReviewedGame(client, `${dir}/ledger-excess.json`, valid.sourceHash), /baseline changed/);
+    assert.equal(existsSync(`${dir}/ledger-excess.json`), false);
+    ledgerCount = 1;
     fail = true;
     await assert.rejects(backupReviewedGame(client, `${dir}/failed.json`, valid.sourceHash));
     assert.equal(existsSync(`${dir}/failed.json`), false);
