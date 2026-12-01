@@ -71,8 +71,8 @@ export async function ingestGameWithLedger(
   client: SupabaseClient,
   game: KboGame,
   /**
-   * 테스트 seam — 기본값은 production 경로(실제 boxscore 페치 + 로스터 resolver).
-   * 회귀에서 이 오케스트레이터를 그대로 태우기 위해서만 주입한다.
+   * 입력 seam — 기본값은 production 경로(실제 boxscore 페치 + 로스터 resolver).
+   * 회귀 및 사전 검증된 incident raw 입력도 동일 오케스트레이터를 통과시킨다.
    */
   deps: { fetchBoxscore?: typeof fetchGameBoxscore; resolver?: PlayerResolver } = {},
 ): Promise<LedgerIngestResult> {
