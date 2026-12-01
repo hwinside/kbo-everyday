@@ -1,0 +1,174 @@
+{
+  "game": {
+    "gameId": "20260607HHLT0",
+    "date": "20260607",
+    "homeTeamId": 7,
+    "awayTeamId": 9,
+    "homeScore": 8,
+    "awayScore": 9,
+    "status": "final"
+  },
+  "raw": 39,
+  "resolved": 39,
+  "rows": 39,
+  "unresolved": [],
+  "missing": [],
+  "hash": "dada0e2171d1e7bc4adac9ee692c669533f3bda6010f34808628167cb87e2ca1",
+  "changes": [
+    {
+      "key": "50556/pitcher",
+      "action": "update",
+      "fields": {
+        "ip_outs": {
+          "before": 3,
+          "after": 5
+        }
+      }
+    },
+    {
+      "key": "56536/pitcher",
+      "action": "update",
+      "fields": {
+        "ip_outs": {
+          "before": 0,
+          "after": 1
+        }
+      }
+    },
+    {
+      "key": "52731/pitcher",
+      "action": "insert",
+      "fields": {
+        "kbo_id": {
+          "before": null,
+          "after": "52731"
+        },
+        "player_type": {
+          "before": null,
+          "after": "pitcher"
+        },
+        "game_id": {
+          "before": null,
+          "after": "20260607HHLT0"
+        },
+        "game_date": {
+          "before": null,
+          "after": "2026-06-07"
+        },
+        "team_id": {
+          "before": null,
+          "after": 9
+        },
+        "team_code": {
+          "before": null,
+          "after": "HH"
+        },
+        "opponent_team_id": {
+          "before": null,
+          "after": 7
+        },
+        "is_home": {
+          "before": null,
+          "after": false
+        },
+        "result": {
+          "before": null,
+          "after": "W"
+        },
+        "ab": {
+          "before": null,
+          "after": 0
+        },
+        "h": {
+          "before": null,
+          "after": 0
+        },
+        "hr": {
+          "before": null,
+          "after": 0
+        },
+        "rbi": {
+          "before": null,
+          "after": 0
+        },
+        "bb": {
+          "before": null,
+          "after": 0
+        },
+        "so": {
+          "before": null,
+          "after": 0
+        },
+        "ip_outs": {
+          "before": null,
+          "after": 2
+        },
+        "er": {
+          "before": null,
+          "after": 2
+        },
+        "h_allowed": {
+          "before": null,
+          "after": 2
+        },
+        "k": {
+          "before": null,
+          "after": 0
+        },
+        "bb_allowed": {
+          "before": null,
+          "after": 2
+        }
+      }
+    },
+    {
+      "key": "69213/pitcher",
+      "action": "update",
+      "fields": {
+        "ip_outs": {
+          "before": 6,
+          "after": 7
+        }
+      }
+    },
+    {
+      "key": "55743/pitcher",
+      "action": "update",
+      "fields": {
+        "ip_outs": {
+          "before": 0,
+          "after": 1
+        }
+      }
+    },
+    {
+      "key": "65616/pitcher",
+      "action": "update",
+      "fields": {
+        "ip_outs": {
+          "before": 0,
+          "after": 2
+        }
+      }
+    },
+    {
+      "key": "56709/pitcher",
+      "action": "update",
+      "fields": {
+        "ip_outs": {
+          "before": 0,
+          "after": 6
+        },
+        "er": {
+          "before": 2,
+          "after": 1
+        },
+        "k": {
+          "before": 0,
+          "after": 1
+        }
+      }
+    }
+  ],
+  "deletions": []
+}
