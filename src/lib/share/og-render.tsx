@@ -19,6 +19,8 @@ const BRAND_BG = "#0A0A0B";
  * - 그 외: 다크 브랜드 배경 + 제목
  */
 export function renderPostOgImage(post: SharePost | null, variant: OgVariant = "card"): ImageResponse {
+  // Never render hidden content, author identity, or media, even for direct callers.
+  if (post?.isHidden) post = null;
   const size = SIZES[variant];
   const title = sharePostTitle(post);
   const teamId = post?.authorTeamId ?? null;
