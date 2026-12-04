@@ -1,14 +1,20 @@
 import { createHmac, createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAccessToken } from '@/lib/auth/verified-user';
+import { verifyAccessToken, extractAccessTokenFromCookies } from '@/lib/auth/verified-user';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { sessionIdFromVerifiedToken, deviceFilterEnabled } from '@/lib/moderation/device-session-server';
 
 const COOKIE = '__Host-kbo-device';
 export async function POST(request: NextRequest) {
   if (!(await deviceFilterEnabled())) return new NextResponse(null, { status: 204 });
-  const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
-  const user = await verifyAccessToken(token);
+  let token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
+  let user = token ? await verifyAccessToken(token) : null;
+  // Cookie-only setup clients must not call auth.getSession inside its lock.
+  // Cookie extraction is not authentication: verify it by the same token guard.
+  if (!user) {
+    token = extractAccessTokenFromCookies(request.cookies.getAll()) ?? '';
+    user = token ? await verifyAccessToken(token) : null;
+  }
   const session = sessionIdFromVerifiedToken(token);
   const reply = (status: number) => NextResponse.json(
     status === 200 ? { ok: true } : { code: 'device_access_denied', message: '이 기기에서는 이용할 수 없습니다. 운영팀에 문의해 주세요.' },

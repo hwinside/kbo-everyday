@@ -44,16 +44,18 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
 
 ## Unresolved before activation (HOLD)
 
-- **Activation blocker: account deletion removes live sanction evidence.**
-  `moderation_device_accounts.user_id` cascades on Auth user deletion, and the
-  live-ban join loses `banned_until`. A banned user deleting their account can
-  therefore release the device and re-register. This draft does NOT prevent it.
-  Before activation, independently review and implement either preservation of
-  the remaining sanction on the device before deletion, or a sanctioned-account
-  deletion gate. Define expiry, appeals/reversal and retention separately from
-  the Auth account. Verify ban -> deletion -> same-device new account denial,
-  unrelated-device access, expiry and legitimate unban. No such mechanism is
-  implemented here; do not enable the filter until this gate passes.
+- **Implemented, independent validation pending: deletion preservation.** A
+  BEFORE DELETE trigger on auth.users copies a still-active banned_until to the
+  linked device blocked_until (maximum of existing restriction and remaining ban).
+  Normal unban remains live; expired/unbanned deletion does not create a ban.
+  Account/session links still cascade: no deleted UUID is retained in this ledger.
+  Enrollment locks the Auth user before device rows to serialize with deletion.
+  Expiry is the original ban expiry, not a restarted duration (including long bans).
+  Operator reversal can clear/shorten the device restriction through service role;
+  audited operator UI, appeals, retention/privacy policy remain activation gates.
+  Independently test delete-vs-bind concurrency, multiple linked devices/accounts,
+  longer existing device bans, expiry, clean deletion and new-account denial on
+  the same device in real Supabase. Local fixtures do not prove those integrations.
 
 - Existing telemetry cannot prove possession of the new cookie. Historical devices
   (including the incident devices) are NOT retrospectively blocked by this draft.
@@ -69,9 +71,13 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
   audit before enabling. Existing API clients must await enrollment to avoid a first
   request racing AuthContext enrollment. Unbound API sessions now get 409
   device_enrollment_required (refresh/retry prompt), explicit denial gets 403.
-  Activation prerequisite still pending: recognized API 409 must enroll then retry
-  exactly once (never retry 403 or arbitrary errors); cover report/poll/setup callers
-  and expired enrollment cache. This revision fixes the SQL blocker only.
+  Report/poll/setup callers now enroll on exact 409 device_enrollment_required,
+  invalidate the successful-session cache and replay once after successful bind.
+  Cookie-only setup verifies cookie tokens server-side without auth.getSession.
+  DB REST writes recover only the precise pre-write 403/42501
+  device_enrollment_required trigger error; ordinary 403 and all other errors are
+  never replayed. Failed enrollment never replays; a second denial returns as-is.
+  Old already-open clients still need refresh before activation.
   General authentication no longer gates unrelated API mutations.
 - Feedback and DMs (including notify-admin) are deliberately outside the device
   gate to preserve appeals. This is not a claim that all DM abuse is prevented.
@@ -81,8 +87,9 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
   failures are not reported as unauthenticated. Protected DB triggers remain
   authoritative when DB enforcement is enabled. Enrollment network failure passes
   through to DB; it cannot turn off an active DB trigger.
-- Auth bans are evaluated live through device/account joins; no sticky automatic
-  blocked_until is written. Unban takes effect without another device update.
+- Auth bans are evaluated live through device/account joins while users exist.
+  Unban takes effect without another device update. Only deletion of an actively
+  banned Auth user preserves its remaining ban independently on the device.
   auth.sessions ownership is still checked read-only at bind time but there is
   no FK into that managed table. Expired session-row retention needs a cleanup job.
 - Missing empty device rows can be recreated from the SAME retained secret/hash,
@@ -94,3 +101,14 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
 - Browser SQL tests, spoofing/missing cookie, parallel enrollment, session refresh,
   signout/restart, two dedicated users/two devices, storage disabled, unrelated-user
   controls, API/DB bypass tests are required. Type checking is not end-user QA.
+
+## Owner-approved follow-up (2026-12-05)
+
+- Order: complete both changes in PR #1667, Samsik independent exact-SHA review
+  and real Supabase / two dedicated accounts / two devices QA, then request merge
+  and activation separately. No production schema application is claimed here.
+- GameChat transport pin updated only for the new import and report fetch wrapper;
+  removing those two edits yields byte-identical prior GameChat source. Chat
+  transport, payload and report success behavior are unchanged.
+- qa:poll-route baseline failure (voter canSeeResults=true) remains a separate
+  repair item; this revision does not claim it is green.

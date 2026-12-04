@@ -1,5 +1,7 @@
 "use client";
 
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
+
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useAuth } from "@/lib/supabase/AuthContext";
@@ -179,7 +181,7 @@ export default function SetupPage() {
       const effectiveInviteCode = opts?.skipInvite ? undefined : (inviteCode.trim() || undefined);
 
       // 서버 API로 프로필 생성 (클라이언트 Supabase 직접 쓰지 않음 — 세션 hang 방지)
-      const res = await fetch("/api/setup", {
+      const res = await deviceAwareFetch("/api/setup", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

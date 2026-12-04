@@ -1,5 +1,7 @@
 "use client";
 
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
+
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Send, Users, Flame, Trash2, Flag, Ban, MoreHorizontal, Reply, X, ImagePlay, EyeOff, Megaphone, LocateFixed, LocateOff } from "lucide-react";
@@ -303,7 +305,7 @@ export default function GameChat({ gameId, homeTeamId, awayTeamId, onHide, toggl
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.access_token) {
-        await fetch("/api/report", {
+        await deviceAwareFetch("/api/report", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
           body: JSON.stringify({ targetType: "chat", targetId: messageId, reason: "block", detail: "사용자 차단에 따른 자동 신고" }),

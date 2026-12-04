@@ -140,4 +140,27 @@ DELETE FROM public.moderation_devices WHERE device_hash=repeat('c',64);
 DO $$ BEGIN
  IF NOT public.moderation_bind_device('00000000-0000-4000-8000-00000000d002','00000000-0000-4000-8000-00000000e004',repeat('c',64),false) THEN RAISE EXCEPTION 'retained cookie rejected'; END IF;
 END $$;
+-- Deletion preservation uses fresh fixture accounts (no unrelated content FKs).
+INSERT INTO auth.users(id,aud,role,email) VALUES
+ ('00000000-0000-4000-8000-00000000d003','authenticated','authenticated','deleted-ban@example.invalid'),
+ ('00000000-0000-4000-8000-00000000d004','authenticated','authenticated','deleted-clean@example.invalid');
+INSERT INTO auth.sessions(id,user_id) VALUES
+ ('00000000-0000-4000-8000-00000000e005','00000000-0000-4000-8000-00000000d003'),
+ ('00000000-0000-4000-8000-00000000e006','00000000-0000-4000-8000-00000000d004');
+SELECT public.moderation_bind_device('00000000-0000-4000-8000-00000000d003','00000000-0000-4000-8000-00000000e005',repeat('a',64),false);
+SELECT public.moderation_bind_device('00000000-0000-4000-8000-00000000d004','00000000-0000-4000-8000-00000000e006',repeat('b',64),false);
+UPDATE auth.users SET banned_until=now()+interval '7 days' WHERE id='00000000-0000-4000-8000-00000000d003';
+DELETE FROM auth.users WHERE id IN ('00000000-0000-4000-8000-00000000d003','00000000-0000-4000-8000-00000000d004');
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM public.moderation_device_accounts WHERE user_id IN ('00000000-0000-4000-8000-00000000d003','00000000-0000-4000-8000-00000000d004')) THEN RAISE EXCEPTION 'deleted account identifier retained'; END IF;
+ IF (SELECT blocked_until FROM public.moderation_devices WHERE device_hash=repeat('a',64)) IS DISTINCT FROM now()+interval '7 days' THEN RAISE EXCEPTION 'remaining ban lost or extended'; END IF;
+ IF public.moderation_session_allowed('00000000-0000-4000-8000-00000000d002','00000000-0000-4000-8000-00000000e002') IS DISTINCT FROM false THEN RAISE EXCEPTION 'deleted ban no longer blocks shared device'; END IF;
+ IF public.moderation_session_allowed('00000000-0000-4000-8000-00000000d002','00000000-0000-4000-8000-00000000e003') IS DISTINCT FROM true THEN RAISE EXCEPTION 'clean deletion blocked unrelated device'; END IF;
+ IF public.moderation_bind_device('00000000-0000-4000-8000-00000000d003','00000000-0000-4000-8000-00000000e005',repeat('a',64),false) IS DISTINCT FROM false THEN RAISE EXCEPTION 'deleted principal rebound'; END IF;
+END $$;
+-- Expiry and operator reversal are independent of a now-deleted Auth row.
+UPDATE public.moderation_devices SET blocked_until=now()-interval '1 second' WHERE device_hash=repeat('a',64);
+DO $$ BEGIN
+ IF public.moderation_session_allowed('00000000-0000-4000-8000-00000000d002','00000000-0000-4000-8000-00000000e002') IS DISTINCT FROM true THEN RAISE EXCEPTION 'expired preserved ban still active'; END IF;
+END $$;
 ROLLBACK;

@@ -32,6 +32,28 @@ REVOKE ALL ON public.moderation_device_config, public.moderation_devices,
 GRANT ALL ON public.moderation_device_config, public.moderation_devices,
  public.moderation_device_accounts, public.moderation_device_sessions TO service_role;
 
+-- Preserve only the remaining device restriction before Auth cascades erase
+-- account links. Live accounts still use live bans, so ordinary unban is immediate.
+-- No deleted account UUID or content is retained by this trigger.
+CREATE FUNCTION public.moderation_preserve_deleted_ban()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF OLD.banned_until > now() THEN
+    -- Stable lock order for accounts sharing multiple devices.
+    PERFORM 1 FROM public.moderation_devices d
+      JOIN public.moderation_device_accounts a USING (device_hash)
+      WHERE a.user_id=OLD.id ORDER BY d.device_hash FOR UPDATE OF d;
+    UPDATE public.moderation_devices d
+      SET blocked_until=greatest(d.blocked_until, OLD.banned_until)
+      FROM public.moderation_device_accounts a
+      WHERE a.user_id=OLD.id AND a.device_hash=d.device_hash;
+  END IF;
+  RETURN OLD;
+END $$;
+REVOKE ALL ON FUNCTION public.moderation_preserve_deleted_ban() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER moderation_preserve_deleted_ban BEFORE DELETE ON auth.users
+ FOR EACH ROW EXECUTE FUNCTION public.moderation_preserve_deleted_ban();
+
 CREATE FUNCTION public.moderation_session_allowed(p_user uuid, p_session uuid)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_device text;
@@ -61,6 +83,10 @@ CREATE FUNCTION public.moderation_bind_device(p_user uuid, p_session uuid, p_dev
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_bound text;
 BEGIN
+  -- Serialize enrollment with ban changes/deletion before taking device locks.
+  -- A deletion cannot miss a concurrently created account/device link.
+  PERFORM 1 FROM auth.users WHERE id=p_user FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
   IF NOT EXISTS (SELECT 1 FROM auth.sessions WHERE id=p_session AND user_id=p_user) THEN RETURN false; END IF;
   IF p_device IS NULL OR p_device !~ '^[a-f0-9]{64}$' THEN RETURN false; END IF;
   -- A retained opaque cookie recreates the SAME identity, never rotates it.

@@ -1,3 +1,4 @@
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
 import { supabase } from "@/lib/supabase/client";
 
 /**
@@ -91,7 +92,7 @@ async function parseError(res: Response, fallback: string): Promise<string> {
 
 /** 투표글 생성. 성공 시 새 postId 반환. 실패 시 서버 메시지로 throw. */
 export async function createPoll(input: CreatePollInput): Promise<number> {
-  const res = await fetch("/api/polls", {
+  const res = await deviceAwareFetch("/api/polls", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await authHeader()) },
     body: JSON.stringify({
@@ -115,7 +116,7 @@ export async function editPollPost(
   postId: number,
   input: { title: string; content: string },
 ): Promise<void> {
-  const res = await fetch(`/api/polls/${postId}`, {
+  const res = await deviceAwareFetch(`/api/polls/${postId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...(await authHeader()) },
     body: JSON.stringify({ title: input.title, content: input.content }),
