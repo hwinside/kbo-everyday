@@ -1,4 +1,3 @@
-import { deviceSessionAllowed } from "@/lib/moderation/device-session-server";
 import { cookies } from "next/headers";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { verifyAccessTokenWith } from "@/lib/auth/token-precheck";
@@ -159,9 +158,6 @@ export async function getVerifiedUserFromRequest(request: Request): Promise<{ us
 
   const user = await verifyAccessToken(token);
   if (!user) return null;
-
-  if (!["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase()) &&
-      !(await deviceSessionAllowed(user.id, token))) return null;
 
   return { user, token };
 }

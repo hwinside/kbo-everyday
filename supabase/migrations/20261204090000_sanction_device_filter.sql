@@ -17,7 +17,7 @@ CREATE TABLE public.moderation_device_accounts (
   PRIMARY KEY(device_hash, user_id)
 );
 CREATE TABLE public.moderation_device_sessions (
-  session_id uuid PRIMARY KEY REFERENCES auth.sessions ON DELETE CASCADE,
+  session_id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   device_hash text NOT NULL REFERENCES public.moderation_devices,
   created_at timestamptz NOT NULL DEFAULT now()
@@ -46,7 +46,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id=p_user AND (banned_until IS NULL OR banned_until <= now())) THEN RETURN false; END IF;
   SELECT device_hash INTO v_device FROM public.moderation_device_sessions
     WHERE session_id=p_session AND user_id=p_user;
-  IF v_device IS NULL THEN RETURN false; END IF;
+  IF v_device IS NULL THEN RETURN NULL; END IF;
   RETURN NOT EXISTS (
     SELECT 1 FROM public.moderation_devices WHERE device_hash=v_device AND blocked_until > now()
   ) AND NOT EXISTS (
@@ -59,11 +59,13 @@ GRANT EXECUTE ON FUNCTION public.moderation_session_allowed(uuid,uuid) TO servic
 
 CREATE FUNCTION public.moderation_bind_device(p_user uuid, p_session uuid, p_device text, p_create boolean)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_bound text; v_until timestamptz;
+DECLARE v_bound text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM auth.sessions WHERE id=p_session AND user_id=p_user) THEN RETURN false; END IF;
   IF p_device IS NULL OR p_device !~ '^[a-f0-9]{64}$' THEN RETURN false; END IF;
-  IF p_create THEN INSERT INTO public.moderation_devices(device_hash) VALUES(p_device) ON CONFLICT DO NOTHING; END IF;
+  -- A retained opaque cookie recreates the SAME identity, never rotates it.
+  -- Device/account evidence must not be deleted while a sanction is active.
+  INSERT INTO public.moderation_devices(device_hash) VALUES(p_device) ON CONFLICT DO NOTHING;
   PERFORM 1 FROM public.moderation_devices WHERE device_hash=p_device FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
   INSERT INTO public.moderation_device_sessions(session_id,user_id,device_hash)
@@ -72,10 +74,6 @@ BEGIN
   -- A signed auth session cannot be rebound by clearing/changing the cookie.
   IF v_bound IS DISTINCT FROM p_device THEN RETURN false; END IF;
   INSERT INTO public.moderation_device_accounts VALUES(p_device,p_user) ON CONFLICT DO NOTHING;
-  SELECT banned_until INTO v_until FROM auth.users WHERE id=p_user;
-  IF v_until > now() THEN
-    UPDATE public.moderation_devices SET blocked_until=greatest(blocked_until,v_until) WHERE device_hash=p_device;
-  END IF;
   RETURN public.moderation_session_allowed(p_user,p_session);
 END $$;
 REVOKE ALL ON FUNCTION public.moderation_bind_device(uuid,uuid,text,boolean) FROM PUBLIC, anon, authenticated;
@@ -90,13 +88,16 @@ DECLARE v_actor uuid; v_session uuid;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.moderation_device_config WHERE enabled) THEN RETURN NEW; END IF;
   v_actor := (to_jsonb(NEW)->>(CASE WHEN TG_TABLE_NAME='profiles' THEN 'id'
-    WHEN TG_TABLE_NAME='reports' THEN 'reporter_id' ELSE 'author_id' END))::uuid;
+    WHEN TG_TABLE_NAME='reports' THEN 'reporter_id' WHEN TG_TABLE_NAME='chat_messages' THEN 'user_id' ELSE 'author_id' END))::uuid;
   IF EXISTS (SELECT 1 FROM auth.users WHERE id=v_actor AND banned_until > now()) THEN
     RAISE EXCEPTION 'community_access_denied' USING ERRCODE='42501';
   END IF;
   IF auth.role() = 'authenticated' THEN
     v_session := (auth.jwt()->>'session_id')::uuid;
-    IF NOT public.moderation_session_allowed(auth.uid(),v_session) THEN
+    IF public.moderation_session_allowed(auth.uid(),v_session) IS NULL THEN
+      RAISE EXCEPTION 'device_enrollment_required' USING ERRCODE='42501';
+    END IF;
+    IF public.moderation_session_allowed(auth.uid(),v_session) IS NOT TRUE THEN
       RAISE EXCEPTION 'community_access_denied' USING ERRCODE='42501';
     END IF;
   END IF;
@@ -110,5 +111,7 @@ CREATE TRIGGER moderation_comments_write BEFORE INSERT OR UPDATE OF content,auth
 CREATE TRIGGER moderation_reports_write BEFORE INSERT ON public.reports
  FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
 CREATE TRIGGER moderation_profiles_write BEFORE INSERT OR UPDATE OF nickname,team_id ON public.profiles
+ FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
+CREATE TRIGGER moderation_chat_write BEFORE INSERT OR UPDATE OF content,user_id ON public.chat_messages
  FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
 COMMIT;

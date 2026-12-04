@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { deviceSessionAllowed } from "@/lib/moderation/device-session-server";
+import { deviceWriteGuard } from "@/lib/moderation/device-session-server";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { verifyAccessToken, extractAccessTokenFromCookies } from "@/lib/auth/verified-user";
@@ -46,9 +46,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "로그인이 필요합니다" }, { status: 401 });
     }
 
-    if (!(await deviceSessionAllowed(userId, verifiedToken))) {
-      return NextResponse.json({ error: "Device access denied. Please contact support." }, { status: 403 });
-    }
+    const deviceDenial = await deviceWriteGuard(userId, verifiedToken);
+    if (deviceDenial) return deviceDenial;
 
     const admin = getSupabaseAdmin();
 

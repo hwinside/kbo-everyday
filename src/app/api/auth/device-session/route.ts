@@ -2,10 +2,11 @@ import { createHmac, createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAccessToken } from '@/lib/auth/verified-user';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
-import { sessionIdFromVerifiedToken } from '@/lib/moderation/device-session-server';
+import { sessionIdFromVerifiedToken, deviceFilterEnabled } from '@/lib/moderation/device-session-server';
 
 const COOKIE = '__Host-kbo-device';
 export async function POST(request: NextRequest) {
+  if (!(await deviceFilterEnabled())) return new NextResponse(null, { status: 204 });
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
   const user = await verifyAccessToken(token);
   const session = sessionIdFromVerifiedToken(token);
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
   if (!user || !session) return reply(401);
   const stored = request.cookies.get(COOKIE)?.value;
   if (stored !== undefined && !/^[a-f0-9]{64}$/.test(stored)) return reply(403);
-  const issuanceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const issuanceKey = process.env.MODERATION_DEVICE_ISSUANCE_KEY;
   if (!issuanceKey) return reply(503);
   // Stable first issuance for concurrent requests for the SAME auth session.
   // Domain separation keeps this credential distinct from all other uses.

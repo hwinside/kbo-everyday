@@ -13,10 +13,10 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
   RPC also checks auth.sessions ownership. Changing a cookie cannot rebind an
   existing session. Raw client device IDs cannot register/modify bindings.
 - AuthContext starts enrollment; browser REST mutations await enrollment without
-  re-entering auth-js locks. Enrollment checks are not cached across writes.
-- Community posts/comments/reports/profile writes have DB triggers, including
+  re-entering auth-js locks. Successful enrollment is cached per session (bounded to 16); concurrent calls coalesce. Token refresh preserves the session cache.
+- Community posts/comments/reports/profile/chat writes have DB triggers, including
   SECURITY DEFINER RPC calls. Banned actors are checked against current auth.users,
-  not just JWT expiry. API mutations through verified-user and setup also consult
+  not just JWT expiry. Explicit report/poll/setup mutations also consult
   current session/device restrictions. Service-role maintenance remains possible.
 - Sharing a device with an actively banned account denies activity on that device;
   it does NOT ban all connected accounts or deny those accounts on unrelated devices.
@@ -30,7 +30,9 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
 3. Dedicated-account/native/browser QA, including old JWT direct REST and RPCs.
 4. Enable only after those gates and scope/limitations are accepted. Flip the
    singleton enabled=false to stop enforcement without deleting data/bindings.
-   Do not drop the schema while code calls the RPCs.
+   Set NEXT_PUBLIC_SANCTION_DEVICE_FILTER=false and rebuild to remove browser calls entirely.
+   Both deployment flag=true and DB enabled=true are required. Dedicated
+   MODERATION_DEVICE_ISSUANCE_KEY is required; no service-role key reuse.
 
 ## Unresolved before activation (HOLD)
 
@@ -46,8 +48,24 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
   required for literal pre-creation rejection. This PR must not claim signup blocked.
 - Service-role mutation paths outside verified-user/setup require a complete caller
   audit before enabling. Existing API clients must await enrollment to avoid a first
-  request racing AuthContext enrollment. Authentication failure UX needs device-
-  specific errors rather than a generic login prompt.
+  request racing AuthContext enrollment. Unbound API sessions now get 409
+  device_enrollment_required (refresh/retry prompt), explicit denial gets 403.
+  General authentication no longer gates unrelated API mutations.
+- Feedback and DMs (including notify-admin) are deliberately outside the device
+  gate to preserve appeals. This is not a claim that all DM abuse is prevented.
+  One-line game reviews remain OUT of this draft pending explicit scope and a
+  separate privileged-RPC audit; report submission itself is gated.
+- Configuration unavailable/disabled and API RPC errors preserve legacy behavior;
+  failures are not reported as unauthenticated. Protected DB triggers remain
+  authoritative when DB enforcement is enabled. Enrollment network failure passes
+  through to DB; it cannot turn off an active DB trigger.
+- Auth bans are evaluated live through device/account joins; no sticky automatic
+  blocked_until is written. Unban takes effect without another device update.
+  auth.sessions ownership is still checked read-only at bind time but there is
+  no FK into that managed table. Expired session-row retention needs a cleanup job.
+- Missing empty device rows can be recreated from the SAME retained secret/hash,
+  not a rotated identity. Do not purge active sanction evidence/accounts; deletion
+  of evidence cannot be repaired by issuance logic. Malformed cookies stay denied.
 - Device-only restrictions need an audited operator interface for expiry, appeal,
   unblock and retention. Current scope derives from auth bans (not unimplemented
   write-only sanctions). Privacy-policy text and retention require follow-up.
