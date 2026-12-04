@@ -25,6 +25,10 @@ DO $$ BEGIN
  IF NOT public.moderation_session_allowed('00000000-0000-4000-8000-00000000d002','00000000-0000-4000-8000-00000000e003') THEN RAISE EXCEPTION 'unrelated device denied'; END IF;
  IF public.moderation_session_allowed('00000000-0000-4000-8000-00000000d002','00000000-0000-4000-8000-00000000e099') IS NOT NULL THEN RAISE EXCEPTION 'unbound session allowed'; END IF;
 END $$;
+-- Re-enrolling a banned account must not persist its ban on the device.
+DO $$ BEGIN
+ IF public.moderation_bind_device('00000000-0000-4000-8000-00000000d001','00000000-0000-4000-8000-00000000e001',repeat('a',64),false) THEN RAISE EXCEPTION 'banned enrollment allowed'; END IF;
+END $$;
 -- Ban removal must immediately release the shared device without a second update.
 UPDATE auth.users SET banned_until=NULL WHERE id='00000000-0000-4000-8000-00000000d001';
 DO $$ BEGIN
