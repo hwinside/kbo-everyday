@@ -86,7 +86,7 @@ const CHAT_TRANSPORT_SHA256 = {
   "src/app/api/admin/content/route.ts": "1f1c05f769d73e2be625ac4b3c84070dbb9dc86b6ecdd84594dd2a4205d94451",
   "src/app/api/admin/reports/route.ts": "2f8023871d42d8fdd424e299d6746eb97d5dc93fd4c337df30cc96f91684bfa6",
   "src/app/api/contextual-stats/route.ts": "702ecef644a73174c3a194311817fbeb40b13226085750e5b253663f0d731d0d",
-  "src/app/api/report/route.ts": "3fb645585272e76efb4a3462163af14769d9f5c5d40a1555ea9b73f625b6514a",
+  "src/app/api/report/route.ts": "8c3b7f6e24c0298126f53cae5b740a680adc7550aee9dd532e739e7f63af5c30",
   "src/app/api/slack/gif-collector/route.ts": "155483260ced25cacfa3132a6c4305fc0a86f6eafd5b2aae722f2523d8a0e9d4",
   "src/app/api/game-chat/prefs/route.ts": "036a254346d128c5d12574a66f56b69864a578674b4edfbebb2abb8d827f320d",
   "src/app/api/venue-stories/attendees/route.ts": "e1c21c12d3ce1bbfc25b0f2cb17ef2b6ccb7cbf0cca531bfb1ad055f9d05552a",
