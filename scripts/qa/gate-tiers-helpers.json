@@ -193,7 +193,6 @@
     "qa:rsc-prefetch-budget:required",
     "qa:rsc-prefetch-budget:selftest",
     "qa:scheduled-seen-monotonic",
-    "qa:share-og",
     "qa:shorts-relevance",
     "qa:shorts-scope",
     "qa:standings-widget-games",

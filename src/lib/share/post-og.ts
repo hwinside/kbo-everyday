@@ -34,7 +34,7 @@ export async function fetchSharePost(postId: number): Promise<SharePost | null> 
       // maybeSingle: 없는/삭제된 글은 0행이 정상이므로 406 대신 null 반환
       .maybeSingle();
 
-    if (!data) return null;
+    if (!data || data.is_hidden) return null;
 
     const profile = (data as { profiles?: { nickname?: string | null; team_id?: number | null } | null }).profiles;
     const snapshotTeam = (data as { author_team_id_snapshot?: number | null }).author_team_id_snapshot;
@@ -59,6 +59,7 @@ export async function fetchSharePost(postId: number): Promise<SharePost | null> 
 
 /** OG/공유 카드 제목 — 제목 없으면 본문 첫 줄, 그것도 없으면 기본값. */
 export function sharePostTitle(post: SharePost | null, fallback = "크보팬 게시글"): string {
+  if (post?.isHidden) return fallback;
   const title = post?.title?.trim();
   if (title) return title;
   const firstLine = post?.content?.trim().split(/\r?\n/)[0]?.trim();
@@ -68,7 +69,7 @@ export function sharePostTitle(post: SharePost | null, fallback = "크보팬 게
 
 /** OG/공유 카드 설명 — 본문 발췌(제목과 중복 시 제외) + 작성자. */
 export function sharePostDescription(post: SharePost | null): string {
-  if (!post) return "프로야구팬이라면, 크보팬";
+  if (!post || post.isHidden) return "프로야구팬이라면, 크보팬";
   const body = post.content?.trim().replace(/\s+/g, " ") ?? "";
   const stripped = post.title?.trim() && body.startsWith(post.title.trim())
     ? body.slice(post.title.trim().length).trim()
