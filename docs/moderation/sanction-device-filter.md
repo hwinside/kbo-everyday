@@ -44,6 +44,17 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
 
 ## Unresolved before activation (HOLD)
 
+- **Activation blocker: account deletion removes live sanction evidence.**
+  `moderation_device_accounts.user_id` cascades on Auth user deletion, and the
+  live-ban join loses `banned_until`. A banned user deleting their account can
+  therefore release the device and re-register. This draft does NOT prevent it.
+  Before activation, independently review and implement either preservation of
+  the remaining sanction on the device before deletion, or a sanctioned-account
+  deletion gate. Define expiry, appeals/reversal and retention separately from
+  the Auth account. Verify ban -> deletion -> same-device new account denial,
+  unrelated-device access, expiry and legitimate unban. No such mechanism is
+  implemented here; do not enable the filter until this gate passes.
+
 - Existing telemetry cannot prove possession of the new cookie. Historical devices
   (including the incident devices) are NOT retrospectively blocked by this draft.
   Need an independently reviewed migration/enrollment strategy; never label the
