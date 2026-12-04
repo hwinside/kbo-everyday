@@ -19,6 +19,7 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
   not just JWT expiry. Explicit report/poll/setup mutations also consult
   current session/device restrictions. Service-role maintenance and third-party
   moderation UPDATEs bypass this sanction guard, not existing RLS/RPC authorization.
+  Service-role INSERTs do NOT bypass the live author-ban check.
   Banned-user INSERTs and self UPDATEs remain denied.
 - Sharing a device with an actively banned account denies activity on that device;
   it does NOT ban all connected accounts or deny those accounts on unrelated devices.

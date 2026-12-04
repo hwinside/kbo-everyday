@@ -92,7 +92,6 @@ BEGIN
     WHEN TG_TABLE_NAME='reports' THEN 'reporter_id' WHEN TG_TABLE_NAME='chat_messages' THEN 'user_id' ELSE 'author_id' END))::uuid;
   -- This guard does not grant UPDATE permission: existing RLS/RPC authorization
   -- still owns maintenance and third-party moderation writes.
-  IF auth.role() = 'service_role' THEN RETURN NEW; END IF;
   IF TG_OP = 'UPDATE' AND auth.uid() IS DISTINCT FROM v_actor THEN RETURN NEW; END IF;
   IF EXISTS (SELECT 1 FROM auth.users WHERE id=v_actor AND banned_until > now()) THEN
     RAISE EXCEPTION 'community_access_denied' USING ERRCODE='42501';

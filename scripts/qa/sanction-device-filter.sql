@@ -62,16 +62,43 @@ UPDATE auth.users SET banned_until=NULL WHERE id='00000000-0000-4000-8000-000000
 CREATE TEMP TABLE posts(author_id uuid, content text);
 CREATE TEMP TABLE profiles(id uuid, nickname text);
 CREATE TEMP TABLE chat_messages(user_id uuid, content text);
+CREATE TEMP TABLE reports(reporter_id uuid);
 CREATE TRIGGER qa_posts BEFORE INSERT OR UPDATE ON pg_temp.posts
  FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
 CREATE TRIGGER qa_profiles BEFORE INSERT OR UPDATE ON pg_temp.profiles
  FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
 CREATE TRIGGER qa_chat BEFORE INSERT OR UPDATE ON pg_temp.chat_messages
  FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
+CREATE TRIGGER qa_reports BEFORE INSERT ON pg_temp.reports
+ FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
 INSERT INTO pg_temp.posts VALUES('00000000-0000-4000-8000-00000000d001','original');
 INSERT INTO pg_temp.profiles VALUES('00000000-0000-4000-8000-00000000d001','original');
 INSERT INTO pg_temp.chat_messages VALUES('00000000-0000-4000-8000-00000000d001','original');
 UPDATE auth.users SET banned_until=now()+interval '7 days' WHERE id='00000000-0000-4000-8000-00000000d001';
+-- Privileged INSERT must still reject a banned author. No authenticated
+-- session check follows this path: deleting the live-ban guard must fail here.
+DO $$ BEGIN
+ BEGIN
+  INSERT INTO pg_temp.posts VALUES('00000000-0000-4000-8000-00000000d001','banned server post');
+  RAISE EXCEPTION 'service-role banned post INSERT allowed';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'community_access_denied' THEN RAISE; END IF;
+ END;
+ BEGIN
+  INSERT INTO pg_temp.chat_messages VALUES('00000000-0000-4000-8000-00000000d001','banned server chat');
+  RAISE EXCEPTION 'service-role banned chat INSERT allowed';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'community_access_denied' THEN RAISE; END IF;
+ END;
+ BEGIN
+  INSERT INTO pg_temp.reports VALUES('00000000-0000-4000-8000-00000000d001');
+  RAISE EXCEPTION 'service-role banned report INSERT allowed';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'community_access_denied' THEN RAISE; END IF;
+ END;
+END $$;
+-- Unbanned privileged INSERTs remain possible (avoid blanket denial).
+INSERT INTO pg_temp.reports VALUES('00000000-0000-4000-8000-00000000d002');
 -- service_role can clean banned authors' post bodies and nicknames.
 UPDATE pg_temp.posts SET content='moderated';
 UPDATE pg_temp.profiles SET nickname='moderated';
