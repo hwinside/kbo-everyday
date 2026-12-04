@@ -17,7 +17,9 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
 - Community posts/comments/reports/profile/chat writes have DB triggers, including
   SECURITY DEFINER RPC calls. Banned actors are checked against current auth.users,
   not just JWT expiry. Explicit report/poll/setup mutations also consult
-  current session/device restrictions. Service-role maintenance remains possible.
+  current session/device restrictions. Service-role maintenance and third-party
+  moderation UPDATEs bypass this sanction guard, not existing RLS/RPC authorization.
+  Banned-user INSERTs and self UPDATEs remain denied.
 - Sharing a device with an actively banned account denies activity on that device;
   it does NOT ban all connected accounts or deny those accounts on unrelated devices.
 - No production SQL, sanctions, migration, privacy-policy publication or activation
@@ -28,7 +30,12 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
 1. Independently review migration/QA and all affected API writes; exact-SHA GO.
 2. Explicit owner merge approval; deploy schema first (enabled=false), then app.
 3. Dedicated-account/native/browser QA, including old JWT direct REST and RPCs.
-4. Enable only after those gates and scope/limitations are accepted. Flip the
+4. Deploy browser enrollment code with the deployment flag=true while DB enforcement
+   remains false. Do not enable against old open tabs: require a reload/update or
+   a measured rollout window confirming supported clients have the new code.
+   Elapsed time alone does not prove old tabs are gone. Verify existing sessions
+   enroll before enabling DB enforcement; otherwise keep activation on HOLD.
+5. Enable only after those gates and scope/limitations are accepted. Flip the
    singleton enabled=false to stop enforcement without deleting data/bindings.
    Set NEXT_PUBLIC_SANCTION_DEVICE_FILTER=false and rebuild to remove browser calls entirely.
    Both deployment flag=true and DB enabled=true are required. Dedicated
@@ -50,6 +57,9 @@ at 1796368993.711159. Normal account switching/account-count limits are excluded
   audit before enabling. Existing API clients must await enrollment to avoid a first
   request racing AuthContext enrollment. Unbound API sessions now get 409
   device_enrollment_required (refresh/retry prompt), explicit denial gets 403.
+  Activation prerequisite still pending: recognized API 409 must enroll then retry
+  exactly once (never retry 403 or arbitrary errors); cover report/poll/setup callers
+  and expired enrollment cache. This revision fixes the SQL blocker only.
   General authentication no longer gates unrelated API mutations.
 - Feedback and DMs (including notify-admin) are deliberately outside the device
   gate to preserve appeals. This is not a claim that all DM abuse is prevented.

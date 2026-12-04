@@ -81,7 +81,8 @@ GRANT EXECUTE ON FUNCTION public.moderation_bind_device(uuid,uuid,text,boolean) 
 
 -- Triggers cover direct REST AND SECURITY DEFINER RPCs (RLS alone does not).
 -- Service-role routes must verify the session before entering the privileged
--- mutation. Still reject banned actors at DB level, including old JWTs.
+-- mutation. Reject banned self-writes, including old JWTs, without blocking
+-- moderation performed by service role or another principal (e.g. report triggers).
 CREATE FUNCTION public.moderation_guard_community_write()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_actor uuid; v_session uuid;
@@ -89,6 +90,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.moderation_device_config WHERE enabled) THEN RETURN NEW; END IF;
   v_actor := (to_jsonb(NEW)->>(CASE WHEN TG_TABLE_NAME='profiles' THEN 'id'
     WHEN TG_TABLE_NAME='reports' THEN 'reporter_id' WHEN TG_TABLE_NAME='chat_messages' THEN 'user_id' ELSE 'author_id' END))::uuid;
+  -- This guard does not grant UPDATE permission: existing RLS/RPC authorization
+  -- still owns maintenance and third-party moderation writes.
+  IF auth.role() = 'service_role' THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' AND auth.uid() IS DISTINCT FROM v_actor THEN RETURN NEW; END IF;
   IF EXISTS (SELECT 1 FROM auth.users WHERE id=v_actor AND banned_until > now()) THEN
     RAISE EXCEPTION 'community_access_denied' USING ERRCODE='42501';
   END IF;

@@ -56,6 +56,58 @@ INSERT INTO public.chat_messages(room_id,user_id,content) VALUES('team:1','00000
 RESET ROLE;
 SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
 UPDATE auth.users SET banned_until=NULL WHERE id='00000000-0000-4000-8000-00000000d001';
+-- Trigger-unit regression fixtures isolate the guard from existing RLS/other
+-- triggers. They do NOT prove production report-trigger/RLS integration.
+-- The public protected-table integration checks above remain required too.
+CREATE TEMP TABLE posts(author_id uuid, content text);
+CREATE TEMP TABLE profiles(id uuid, nickname text);
+CREATE TEMP TABLE chat_messages(user_id uuid, content text);
+CREATE TRIGGER qa_posts BEFORE INSERT OR UPDATE ON pg_temp.posts
+ FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
+CREATE TRIGGER qa_profiles BEFORE INSERT OR UPDATE ON pg_temp.profiles
+ FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
+CREATE TRIGGER qa_chat BEFORE INSERT OR UPDATE ON pg_temp.chat_messages
+ FOR EACH ROW EXECUTE FUNCTION public.moderation_guard_community_write();
+INSERT INTO pg_temp.posts VALUES('00000000-0000-4000-8000-00000000d001','original');
+INSERT INTO pg_temp.profiles VALUES('00000000-0000-4000-8000-00000000d001','original');
+INSERT INTO pg_temp.chat_messages VALUES('00000000-0000-4000-8000-00000000d001','original');
+UPDATE auth.users SET banned_until=now()+interval '7 days' WHERE id='00000000-0000-4000-8000-00000000d001';
+-- service_role can clean banned authors' post bodies and nicknames.
+UPDATE pg_temp.posts SET content='moderated';
+UPDATE pg_temp.profiles SET nickname='moderated';
+-- A third party with an unregistered session must not have an automatic
+-- moderation UPDATE rejected by this guard. Existing authorization is separate.
+SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-8000-00000000d002","session_id":"00000000-0000-4000-8000-00000000e099"}',true);
+UPDATE pg_temp.chat_messages SET content='삭제된 메시지입니다';
+DO $$ BEGIN
+ IF (SELECT content FROM pg_temp.posts) <> 'moderated' THEN RAISE EXCEPTION 'maintenance post failed'; END IF;
+ IF (SELECT nickname FROM pg_temp.profiles) <> 'moderated' THEN RAISE EXCEPTION 'maintenance nickname failed'; END IF;
+ IF (SELECT content FROM pg_temp.chat_messages) <> '삭제된 메시지입니다' THEN RAISE EXCEPTION 'third-party moderation failed'; END IF;
+END $$;
+-- Counterexamples: the banned principal still cannot INSERT or self-UPDATE.
+SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-8000-00000000d001","session_id":"00000000-0000-4000-8000-00000000e001"}',true);
+DO $$ BEGIN
+ BEGIN
+  INSERT INTO pg_temp.chat_messages VALUES(auth.uid(),'banned insert');
+  RAISE EXCEPTION 'banned self INSERT allowed';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'community_access_denied' THEN RAISE; END IF;
+ END;
+ BEGIN
+  UPDATE pg_temp.posts SET content='banned edit';
+  RAISE EXCEPTION 'banned self UPDATE allowed';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'community_access_denied' THEN RAISE; END IF;
+ END;
+ BEGIN
+  UPDATE pg_temp.profiles SET nickname='banned edit';
+  RAISE EXCEPTION 'banned nickname UPDATE allowed';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'community_access_denied' THEN RAISE; END IF;
+ END;
+END $$;
+SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
+UPDATE auth.users SET banned_until=NULL WHERE id='00000000-0000-4000-8000-00000000d001';
 -- Retained credential with a cleaned empty device row recovers the same identity.
 DELETE FROM public.moderation_devices WHERE device_hash=repeat('c',64);
 DO $$ BEGIN
