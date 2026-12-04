@@ -217,7 +217,7 @@
     "qa:news-roundup": "tsx scripts/qa/news-roundup-filter-smoke.ts",
     "qa:og-preview-cache": "tsx scripts/qa/og-preview-cache-smoke.ts",
     "qa:og-meta-stability": "tsx scripts/qa/og-meta-stability-smoke.ts",
-    "qa:share-og": "tsx scripts/qa/share-og-missing-post-smoke.ts",
+    "qa:share-og": "tsx scripts/qa/share-og-missing-post-smoke.ts && tsx tests/hidden-post-share.test.ts",
     "qa:news-clip-title": "tsx scripts/qa/news-clipping-title-signal-smoke.ts",
     "qa:urgent-notice": "tsx scripts/qa/urgent-notice-smoke.ts",
     "qa:ticket-open": "tsx scripts/qa/ticket-open-smoke.ts",

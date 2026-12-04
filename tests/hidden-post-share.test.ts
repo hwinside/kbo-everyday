@@ -1,17 +1,9 @@
-/**
- * Regression: fetchSharePost() must NOT 406 on missing/deleted posts.
- *
- * `.single()` sends `Accept: application/vnd.pgrst.object+json`, which makes
- * PostgREST answer 406 for 0 rows — a recurring server-side Warning on OG
- * metadata fetches. `.maybeSingle()` (GET) sends `Accept: application/json`
- * and returns null for 0 rows without a 406.
- *
- * This mocks the network at the fetch layer and asserts, black-box, that the
- * posts request uses the array Accept (maybeSingle) and that a missing post
- * returns null with zero 406 responses. A regression to `.single()` flips the
- * Accept header and is caught here.
+/** Regression: hidden posts must not leak content, author or media through
+ * shared metadata or either OG image variant, including direct renderer calls.
+ * Network and ImageResponse boundaries are mocked; no external services used.
  */
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://fake-og-regression.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "fake-service-role-key";
@@ -99,12 +91,46 @@ async function main(): Promise<void> {
     assert.equal(sharePostTitle({ ...present!, isHidden: true }), '크보팬 게시글');
     assert.equal(sharePostDescription({ ...present!, isHidden: true }), '프로야구팬이라면, 크보팬');
 
+    // Capture the actual tree passed by the renderer to ImageResponse. This
+    // catches author/team leakage even when sharePostTitle itself is guarded.
+    const require = createRequire(import.meta.url);
+    const ogPath = require.resolve("next/og");
+    require(ogPath);
+    const ogModule = require.cache[ogPath]!;
+    const originalExports = ogModule.exports;
+    let renderedTree: unknown;
+    let renderedOptions: unknown;
+    ogModule.exports = { ImageResponse: class {
+      constructor(tree: unknown, options: unknown) {
+        renderedTree = tree;
+        renderedOptions = options;
+      }
+    } };
+    try {
+      const { renderPostOgImage } = await import("../src/lib/share/og-render");
+      for (const variant of ["card", "story"] as const) {
+        renderPostOgImage(null, variant);
+        const fallback = JSON.stringify({ tree: renderedTree, options: renderedOptions });
+        renderPostOgImage({ ...present!, isHidden: true,
+          imageUrls: ["https://private.invalid/secret-photo"],
+          videoUrls: ["https://private.invalid/secret-video"],
+        }, variant);
+        assert.equal(JSON.stringify({ tree: renderedTree, options: renderedOptions }), fallback,
+          `${variant}: hidden direct input must render exactly the anonymous fallback`);
+        renderPostOgImage(present!, variant);
+        assert.ok(JSON.stringify(renderedTree).includes("테스터"),
+          `${variant}: visible author must still render (positive control)`);
+      }
+    } finally {
+      ogModule.exports = originalExports;
+    }
+
     // 3) The regression guard: no request ever demanded a single object,
     //    so PostgREST never returned a 406.
     assert.equal(objectAcceptSeen, false, "fetchSharePost must never send single-object Accept");
     assert.equal(sixOhSixCount, 0, "fetchSharePost must never trigger a 406");
 
-    console.log("PASS share-og missing-post: maybeSingle Accept, null on 0 rows, 0x 406, present post maps");
+    console.log("PASS hidden-post-share: query redaction, metadata, direct OG card/story fallback, visible controls");
   } finally {
     globalThis.fetch = realFetch;
   }
