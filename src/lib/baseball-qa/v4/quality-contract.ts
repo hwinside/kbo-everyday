@@ -45,6 +45,8 @@ export interface AnswerPlan {
 }
 
 export type QualityViolationCode =
+  | "duplicate_requested_id"
+  | "duplicate_evidence_id"
   | "duplicate_facet"
   | "unknown_facet"
   | "missing_facet"
@@ -92,8 +94,24 @@ export function validateAnswerPlan(
   plan: AnswerPlan,
 ): QualityViolation[] {
   const violations: QualityViolation[] = [];
-  const requestedById = new Map(requested.map((facet) => [facet.id, facet]));
-  const evidenceById = new Map(evidence.map((claim) => [claim.id, claim]));
+  const requestedById = new Map<string, RequestedFacet>();
+  const evidenceById = new Map<string, EvidenceClaim>();
+  for (const facet of requested) {
+    if (requestedById.has(facet.id)) {
+      violations.push({ code: "duplicate_requested_id", facetId: facet.id });
+    } else {
+      requestedById.set(facet.id, facet);
+    }
+  }
+  for (const claim of evidence) {
+    if (evidenceById.has(claim.id)) {
+      violations.push({ code: "duplicate_evidence_id", facetId: "", evidenceId: claim.id });
+    } else {
+      evidenceById.set(claim.id, claim);
+    }
+  }
+  // Ambiguous identity invalidates the whole input; never select a winning duplicate.
+  if (violations.length > 0) return violations;
   const seen = new Set<string>();
 
   for (const planned of plan.facets) {

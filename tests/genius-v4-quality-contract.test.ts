@@ -91,3 +91,28 @@ test("가정 계산은 같은 대상·관계·시점 근거와 계산식을 모�
     facets: [{ facetId: "scenario", disposition: { kind: "answered", evidenceIds: ["scenario-input"] } }],
   }), ["missing_derivation"]);
 });
+
+
+test("동일 evidence id의 마지막 값으로 다른 근거를 대체할 수 없다", () => {
+  const requested: RequestedFacet[] = [{ id: "a", kind: "stat", subject: "LG", relation: "rank", timeScope: current }];
+  const evidence: EvidenceClaim[] = [
+    { id: "e", subject: "KIA", relation: "wins", value: "80", timeScope: current, source },
+    { id: "e", subject: "LG", relation: "rank", value: "2", timeScope: current, source },
+  ];
+  const plan: AnswerPlan = { facets: [{ facetId: "a", disposition: { kind: "answered", evidenceIds: ["e"] } }] };
+  for (const claims of [evidence, [...evidence].reverse()]) {
+    assert.ok(codes(requested, claims, plan).includes("duplicate_evidence_id"));
+  }
+});
+
+test("요청 id 충돌로 LG 항목을 KIA 항목으로 대체해 누락을 숨길 수 없다", () => {
+  const requested: RequestedFacet[] = [
+    { id: "a", kind: "stat", subject: "LG", relation: "rank", timeScope: current },
+    { id: "a", kind: "stat", subject: "KIA", relation: "rank", timeScope: current },
+  ];
+  const evidence: EvidenceClaim[] = [{ id: "e", subject: "KIA", relation: "rank", value: "1", timeScope: current, source }];
+  const plan: AnswerPlan = { facets: [{ facetId: "a", disposition: { kind: "answered", evidenceIds: ["e"] } }] };
+  for (const facets of [requested, [...requested].reverse()]) {
+    assert.ok(codes(facets, evidence, plan).includes("duplicate_requested_id"));
+  }
+});
