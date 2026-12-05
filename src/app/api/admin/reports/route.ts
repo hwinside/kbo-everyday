@@ -74,6 +74,7 @@ export async function GET(req: NextRequest) {
   const moderationMap = new Map();
   try {
     if (!rows.some(row => MODERATION_TYPES.some(type => type === row.target_type))) {
+      // query-guard: bounded -- schema availability probe, one ID at most.
       const { error } = await supabase.from("content_moderation_state").select("target_id").limit(1);
       if (error) throw new Error(["PGRST205", "42P01"].includes(error.code) ? "moderation_schema_missing" : "moderation_lookup_failed");
     }

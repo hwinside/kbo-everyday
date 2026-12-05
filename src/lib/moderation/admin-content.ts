@@ -31,6 +31,7 @@ export async function loadModerationTargets(type: ModerationType, ids: number[])
   const [targets, states, originals] = await Promise.all([
     admin.from(table).select(columns).in("id", ids),
     admin.from("content_moderation_state").select("target_id,hidden,reason,updated_at").eq("target_type", type).in("target_id", ids),
+    // query-guard: bounded -- at most 200 explicit message IDs, one original per ID.
     type === "chat" ? admin.from("moderated_chat_originals").select("message_id,content,hidden_at").in("message_id", ids) : Promise.resolve({ data: [], error: null }),
   ]);
   for (const result of [targets, states, originals]) if (result.error) throw new Error(["PGRST205", "42P01"].includes(result.error.code) ? "moderation_schema_missing" : "moderation_lookup_failed");

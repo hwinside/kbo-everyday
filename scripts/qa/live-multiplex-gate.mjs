@@ -84,7 +84,7 @@ const CHAT_TRANSPORT_SHA256 = {
   "src/app/api/admin/today-detail/route.ts": "cf11f6a0a202e022a2e43156dfaee19f079b27d434b84014f7cfd15a5517090d",
   "src/app/api/admin/supabase-usage/route.ts": "4db90091a59b99da9dc3d1e0937359a4ab1da4f752addf41756ef4c07e0decb5",
   "src/app/api/admin/content/route.ts": "1f1c05f769d73e2be625ac4b3c84070dbb9dc86b6ecdd84594dd2a4205d94451",
-  "src/app/api/admin/reports/route.ts": "f1715d3694356648f00f5c1c270f88c94fd6a891d367b519ebd098d6086b648e",
+  "src/app/api/admin/reports/route.ts": "771d278599babf9344786686d40a213a10da5c684ac289de2dc13534254ef816",
   "src/app/api/contextual-stats/route.ts": "702ecef644a73174c3a194311817fbeb40b13226085750e5b253663f0d731d0d",
   "src/app/api/report/route.ts": "8c3b7f6e24c0298126f53cae5b740a680adc7550aee9dd532e739e7f63af5c30",
   "src/app/api/slack/gif-collector/route.ts": "155483260ced25cacfa3132a6c4305fc0a86f6eafd5b2aae722f2523d8a0e9d4",

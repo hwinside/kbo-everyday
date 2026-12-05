@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
     typeof input.expectedHidden !== "boolean" || typeof input.reason !== "string" || !input.reason.trim() || input.reason.trim().length > 500) {
     return reply({ error: "대상·상태·처리 사유(1~500자)를 확인해 주세요." }, 400);
   }
+  // query-guard: bounded -- one target ID, RPC returns a single JSON result.
   const { data, error } = await getSupabaseAdmin().rpc("admin_moderate_content", {
     p_type: input.targetType, p_id: id, p_hidden: input.hidden,
     p_expected_hidden: input.expectedHidden, p_reason: input.reason.trim(),
