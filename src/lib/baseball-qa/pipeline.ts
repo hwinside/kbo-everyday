@@ -4922,11 +4922,13 @@ async function answerSeasonRecordQuestion(
     };
     const answers: string[] = [];
     const dates = new Set<string>();
+    const recordTeams = new Set<string>();
     let answered = false;
     let errored = false;
     for (const query of intent.queries ?? [intent.query]) {
       const result = await answerSeasonRecordQuestion(userId, question, questionNorm, candidate, remaining, bundleDeps, { kind: "query", query }, (outcome) => {
         answers.push(`${outcome.label} ${outcome.value}`);
+        if (outcome.team) recordTeams.add(outcome.team);
         dates.add(deps.fetchCurrentSeasonRecord ? formatSnapshotAsOf(outcome.asOf) : formatAsOf(outcome.asOf));
       });
       if (result?.source === "kbo_structured") {
@@ -4939,7 +4941,8 @@ async function answerSeasonRecordQuestion(
     if (!answered && !errored) {
       return settle(RECORD_MISSING_ANSWER, "blocked", "blocked");
     }
-    const who = candidate.team ? `${candidate.name}(${candidate.team})` : candidate.name;
+    const seasonTeam = [...recordTeams].join("·");
+    const who = seasonTeam ? `${candidate.name}(${seasonTeam})` : candidate.name;
     let answer = `${who} 선수의 ${SUPPORTED_SEASON} 시즌 기록: ${answers.join(" · ")}`;
     if (answered) answer += `\n\n📊 ${SUPPORTED_SEASON} 시즌 · ${deps.fetchCurrentSeasonRecord ? "앱 기록 조회 확인 시각 " : ""}${[...dates].sort().join("·")} ${deps.fetchCurrentSeasonRecord ? "(실제 수집·경기 반영 완료 시각은 아님)" : "기준"}`;
     if (intent.unavailableSeasons?.length) {
