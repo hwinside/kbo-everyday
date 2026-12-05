@@ -20,6 +20,7 @@ const purposes = [
   "커뮤니티, 쪽지, 예측, AI 기능 등 서비스 제공",
   "개인화된 콘텐츠 및 기능 제공",
   "신고 처리, 이상행위 탐지, 제재 및 분쟁 대응",
+  "제재 회피 방지를 위해 서버가 발급한 기기 식별 쿠키의 해시값을 계정·로그인 세션과 연결하여 이용할 수 있으며, 정지 중 탈퇴한 경우에도 해당 기기의 식별 해시값과 제재 만료 시각을 이용해 남은 제재 기간 동안 이용 제한을 유지할 수 있습니다.",
   "서비스 안정화, 통계 분석, 품질 개선",
   "법령상 의무 이행 및 민원 대응",
 ];
@@ -39,7 +40,7 @@ const rights = [
 
 export default function PrivacyPage() {
   return (
-    <LegalPageLayout title="크보팬 개인정보처리방침" effectiveDate="2026-04-10" updatedAt="2026-05-14">
+    <LegalPageLayout title="크보팬 개인정보처리방침" effectiveDate="2026-04-10" updatedAt="2026-12-05">
       <p className="text-sm leading-7 text-text-secondary sm:text-base">
         크보팬은 회원의 개인정보를 소중하게 생각하며, 관련 법령을 준수하기 위해 노력합니다. 본 방침은 서비스가 어떤 정보를 수집하고 어떻게 이용·보관·파기하는지 설명합니다.
       </p>
