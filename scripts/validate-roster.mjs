@@ -10,6 +10,7 @@
  */
 
 import fs from "node:fs";
+import { applyPlayerAffiliations } from "./lib/player-affiliations.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -67,6 +68,13 @@ if (!Array.isArray(roster)) {
 // Check 1: SSOT는 빈 배열이어선 안 된다. 정상 변동을 막는 고정 count는 두지 않는다.
 // ============================================================================
 if (roster.length === 0) fail("roster must not be empty");
+
+try {
+  const events = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../src/lib/constants/player-affiliations.json"), "utf8"));
+  if (JSON.stringify(applyPlayerAffiliations(roster, events)) !== JSON.stringify(roster)) {
+    fail("Official affiliation drift: run node scripts/apply-player-affiliations.mjs --write");
+  }
+} catch (error) { fail(`Affiliation validation: ${error.message}`); }
 
 // ============================================================================
 // Check 2: core field null/empty
