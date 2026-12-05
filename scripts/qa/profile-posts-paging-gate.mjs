@@ -430,6 +430,7 @@ function fixtureRow(n) {
   const rank = TIE_POSTS.includes(n) ? TIE_POSTS[0] : n;
   const createdAt = new Date(Date.UTC(2026, 7, 28) - rank * 60_000).toISOString();
   return {
+    is_hidden: false,
     id: 10_000 - n, // id 도 내림차순 — 최신 글이 큰 id
     title: titleless ? "" : `QA 작성글 ${n}번`,
     content,
@@ -705,6 +706,12 @@ const thumbKind = (page, n) => page.evaluate((href) => {
 }, hrefOf(n));
 
 try {
+  for (const viewerId of [null, "other-viewer"]) {
+    const { ctx, page } = await openScenario({ posts: [{ ...fixtureRow(1), is_hidden: true }, fixtureRow(2)], viewerId });
+    const result = await read(page);
+    check(result.rows === 1 && indexOfPost(result, 2) === 0, "타인 프로필에는 공개 글만 표시");
+    await ctx.close();
+  }
   // ── [B] 1페이지 + 미리보기/썸네일 ────────────────────────────────────────
   section = "B";
   console.log("\n[B] 1페이지 렌더 (실제 ProfilePage 마운트)");
@@ -771,7 +778,7 @@ try {
     check(before.rows === PROFILE_POSTS_PAGE_SIZE, "삽입 전 1페이지 정상");
     await page.evaluate(() => {
       window.__QA_DB__.posts = [{
-        id: 99_999, title: "삽입된 새 글", content: "", board_type: "team", board_id: "1",
+        is_hidden: false, id: 99_999, title: "삽입된 새 글", content: "", board_type: "team", board_id: "1",
         content_type: "general", image_urls: [], video_urls: [], like_count: 0, comment_count: 0,
         created_at: "2026-12-31T00:00:00.000Z", team_tags: ["lg"], player_tags: [],
       }, ...window.__QA_DB__.posts];

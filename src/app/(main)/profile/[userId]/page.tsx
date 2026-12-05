@@ -75,7 +75,8 @@ async function fetchProfilePostsPage(
   let query = supabase
     .from("posts")
     .select("id, title, content, board_type, board_id, content_type, image_urls, video_urls, like_count, comment_count, created_at, team_tags, player_tags")
-    .eq("author_id", authorId);
+    .eq("author_id", authorId)
+    .eq("is_hidden", false);
   if (cursor) query = query.or(profilePostsCursorFilter(cursor));
   const { data, error } = await query
     .order("created_at", { ascending: false })
@@ -115,16 +116,16 @@ export default function ProfilePage() {
       if (p) {
         // 실시간 카운트 조회 (캐시 컬럼이 0일 수 있으므로)
         const [postsCount, commentsCount, likesCount] = await Promise.all([
-          supabase.from("posts").select("id", { count: "exact", head: true }).eq("author_id", userId),
-          supabase.from("comments").select("id", { count: "exact", head: true }).eq("author_id", userId),
-          supabase.from("posts").select("like_count", { count: "exact", head: false }).eq("author_id", userId),
+          supabase.from("posts").select("id", { count: "exact", head: true }).eq("author_id", userId).eq("is_hidden", false),
+          supabase.from("comments").select("id", { count: "exact", head: true }).eq("author_id", userId).eq("is_hidden", false),
+          supabase.from("posts").select("like_count", { count: "exact", head: false }).eq("author_id", userId).eq("is_hidden", false),
         ]);
         // 받은 좋아요 = 내 글들의 like_count 합산
         const totalLikes = likesCount.data?.reduce((sum: number, p: { like_count: number }) => sum + (p.like_count || 0), 0) ?? 0;
         setProfile({
           ...p,
-          total_posts: postsCount.count ?? p.total_posts ?? 0,
-          total_comments: commentsCount.count ?? p.total_comments ?? 0,
+          total_posts: postsCount.count ?? 0,
+          total_comments: commentsCount.count ?? 0,
           total_likes_received: totalLikes,
         } as UserProfile);
       }
