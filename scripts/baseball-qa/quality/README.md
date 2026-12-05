@@ -12,6 +12,8 @@ Neutral-profile invariant rule/term questions only. Supported production ports: 
 - Replay forbids missing keys, corrupt values and non-Gemini HTTP requests. A swallowed lookup failure is sticky: the row becomes invalid, not a seemingly valid fallback. An invalid conversation turn blocks later turns in that conversation.
 - A changed query cannot use the old query's evidence. It becomes invalid. To compare a new retrieval algorithm, create a versioned frozen corpus/index fixture; do not silently fetch current data or relabel this test.
 - Each revision runs in a **separate process from its own root**, with this runner present and tracked tree clean. This avoids cross-worktree TypeScript alias contamination. Record actual tested SHA, not merely the original deployment label. Use the same runner version in both revisions; port incompatibility requires adapter review.
+- Follow-up metadata is captured in memory through `storeLlm` and restored with the production `previousTurnFromSql` adapter. This does not establish full conversation parity; independently verify the two-turn case before scoring.
+- Glossary mapping receives the same tape-backed entries as the main dictionary port, including an explicitly empty snapshot. Its optional production argument defaults to the existing live loader outside this runner.
 - No production writes are copied: DM/job/quota/cache/durable/feedback/demand logging are not used. Result and snapshot files are new-only, local mode 0600. Do not commit private artifacts or hidden questions. Directory access must also be restricted by operator.
 - Live generation is not deterministic and can incur cost. `--max-model-calls` limits wrapper invocations, **not tokens/dollars or internal retries**. Zero disallows model calls. Model configuration ID is a reviewer-provided non-secret manifest reference, not automatic attestation; reviewer must verify resolved model/settings and stable provider before comparing. No paid run was launched by the author.
 
@@ -20,7 +22,7 @@ Neutral-profile invariant rule/term questions only. Supported production ports: 
 Before live use, independently execute:
 
 ```sh
-node --test scripts/baseball-qa/quality/artifacts.test.mjs
+npm run qa:genius-quality-artifacts
 ```
 
 From a clean review worktree with normal dependency/environment setup (paths below are placeholders; use private review-root storage):

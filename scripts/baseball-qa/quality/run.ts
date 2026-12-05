@@ -43,9 +43,10 @@ async function main() {
     return originalFetch(input, init);
   };
   const { answerQuestion } = await import('../../../src/lib/baseball-qa/pipeline');
-  const { makeDeps } = await import('../../../src/lib/baseball-qa/server');
+  const { makeDeps, mapGlossaryDefinition } = await import('../../../src/lib/baseball-qa/server');
+  const { previousTurnFromSql } = await import('../../../src/lib/baseball-qa/previous-turn-row');
   const production = makeDeps(0);
-  const previous = new Map<string, { row: Case; result: QaResult }>();
+  const previous = new Map<string, { row: Case; result: QaResult; storedText: string | null }>();
   const broken = new Set<string>();
   const output: unknown[] = [];
   fs.writeFileSync(out, '', { flag: 'wx', mode: 0o600 });
@@ -56,7 +57,8 @@ async function main() {
     const start = performance.now();
     const now = Date.parse(row.asOf ?? clock);
     const prior = previous.get(row.conversationId);
-    const context: PreviousTurnRow | null = prior ? { question: prior.row.question, answer: prior.result.answer ?? null, jobSource: prior.result.source, answeredAt: prior.row.asOf ?? clock, currentCreatedAt: new Date(now).toISOString() } : null;
+    const context: PreviousTurnRow | null = prior ? previousTurnFromSql({ question: prior.row.question, answer: prior.result.answer ?? null, job_source: prior.result.source, answered_at: prior.row.asOf ?? clock, current_created_at: new Date(now).toISOString(), definition_llm_text: prior.storedText }) : null;
+    let storedText: string | null = null;
     const model = <A extends unknown[], R>(name: string, fn: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
       if (calls >= maxCalls) { tape.violations.push('model-budget'); throw new Error('model call budget exhausted'); }
       calls++;
@@ -72,19 +74,20 @@ async function main() {
       loadPlayers: () => tape.read('loadPlayers', [], () => production.loadPlayers()),
       searchOfficialRag: q => tape.read('searchOfficialRag', [q], () => production.searchOfficialRag!(q)),
       callLlm: model('callLlm', production.callLlm),
-      mapGlossaryDefinition: model('mapGlossaryDefinition', production.mapGlossaryDefinition!),
+      mapGlossaryDefinition: model('mapGlossaryDefinition', async (question: string, candidates: string[]) => mapGlossaryDefinition(question, candidates, await tape.read('loadGlossary', [], () => production.loadGlossary()))),
       normalizeQuestionLlm: model('normalizeQuestionLlm', production.normalizeQuestionLlm!),
       callOfficialRagLlm: model('callOfficialRagLlm', production.callOfficialRagLlm!),
       now: () => now, loadPreviousTurn: async () => context,
       getCache: async () => null, setCache: async () => {},
       reserveDaily: async () => ({ allowed: true, remaining: 99 }),
+      storeLlm: async result => { storedText = result.text; },
       log: async entry => { trace.push({ port: 'log', entry }); },
     };
     try {
       if (broken.has(row.conversationId)) throw new Error('prior turn invalid');
       const result = await answerQuestion(`qa-local-${row.conversationId}`, row.question, deps);
       if (tape.violations.length !== offset) throw new Error('snapshot/budget/network violation');
-      previous.set(row.conversationId, { row, result });
+      previous.set(row.conversationId, { row, result, storedText });
       output.push({ caseId: row.caseId, status: 'collected', result, trace, elapsedMs: performance.now() - start, grade: null });
     } catch {
       broken.add(row.conversationId); previous.delete(row.conversationId);
