@@ -34,3 +34,8 @@ test('checked-in roster agrees with official events; unrelated players preserved
   const unrelated = { ...player, kboId: 'another', name: '다른선수' };
   assert.deepEqual(applyPlayerAffiliations([player, unrelated], [event], '2026-12-05')[1], unrelated);
 });
+
+test('new-team collected number survives the announcement placeholder', () => {
+  const collected = { ...player, teamId: 4, team: 'SSG', backNo: '23' };
+  assert.deepEqual(applyPlayerAffiliations([collected], [event], '2027-04-01'), [collected]);
+});

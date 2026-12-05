@@ -65,4 +65,17 @@ for (const awayPitchers of [june7.box.awayPitchers, [...june7.box.awayPitchers].
       .reduce((sum, r) => sum + r.ip_outs, 0), 30);
   }
 }
+// Historical affiliation must follow the game date through both ingestion paths.
+for (const [gameDate, teamId, expected] of [
+  ["2026-09-05", 8, "62404"], ["2026-09-05", 4, null],
+  ["2026-12-03", 4, "62404"], ["2026-12-03", 8, null],
+  ["2026-02-30", 8, null],
+] as const) {
+  assert.equal(resolveBoxscorePlayer({name:"구자욱",sourceId:"62404",teamId,gameDate})?.kboId ?? null, expected);
+}
+const transferBox = {...box, awayBatters:[batter("구자욱","62404")], awayPitchers:[]};
+assert.equal(buildGameIngestion(game,transferBox).resolvedRowCount,1);
+assert.equal(buildGameIngestion(game,transferBox).rows[0]?.team_id,8);
+assert.equal(buildGameLogRows(game,transferBox)[0]?.team_id,8);
+assert.equal(resolveBoxscorePlayer({name:"다른선수",sourceId:"62404",teamId:8,gameDate:"2026-09-05"}),null);
 console.log("PASS game-log-player-identity");

@@ -35,6 +35,6 @@ export function applyPlayerAffiliations(roster, events, asOf = todayKst()) {
     const allowed = events.filter(e => e.kboId === event.kboId && e.effectiveDate <= asOf)
       .flatMap(e => [e.fromTeamId, e.toTeamId]);
     if (!allowed.includes(player.teamId)) throw new Error(`Unexpected current team: ${player.kboId}`);
-    return { ...player, teamId: event.toTeamId, team: TEAMS[event.toTeamId], backNo: event.backNo };
+    return { ...player, teamId: event.toTeamId, team: TEAMS[event.toTeamId], backNo: player.teamId === event.toTeamId ? player.backNo : event.backNo };
   });
 }
