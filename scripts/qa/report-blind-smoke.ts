@@ -31,9 +31,12 @@ check("comment → 댓글", blindTargetLabel("comment") === "댓글");
 check("unknown → 게시물 폴백", blindTargetLabel("weird") === "게시물");
 
 // 안내 문안: 대상 라벨 치환 + 핵심 문구 포함
-const chatNotice = buildBlindNotice(blindTargetLabel("chat"));
+const chatNotice = buildBlindNotice(blindTargetLabel("chat"), 123);
 check("문안에 운영팀 서두", chatNotice.includes("크보팬 운영팀"));
-check("문안에 블라인드 처리 안내", chatNotice.includes("블라인드 처리"));
+check("임시 숨김 안내", chatNotice.includes("임시로 숨겨졌습니다"));
+check("대상 번호", chatNotice.includes("채팅 메시지 #123"));
+check("위반 미확정", chatNotice.includes("위반이 확정되는 것은 아닙니다"));
+check("제재 예고 제거", !chatNotice.includes("반복될 경우"));
 check("문안에 운영정책 근거", chatNotice.includes("운영정책"));
 check("chat 문안에 '채팅 메시지' 라벨", chatNotice.includes("채팅 메시지"));
 
@@ -45,7 +48,7 @@ const commentNotice = buildBlindNotice(blindTargetLabel("comment"));
 check("comment 문안에 '댓글' 라벨", commentNotice.includes("댓글"));
 
 // 문안 안정성: 빈 값/줄바꿈 구조
-check("문안은 4줄 구조", chatNotice.split("\n").length === 4);
+check("문안은 5줄 구조", chatNotice.split("\n").length === 5);
 check("문안 비어있지 않음", chatNotice.trim().length > 0);
 
 console.log(`\nreport-blind smoke: ${pass} passed, ${fail} failed`);

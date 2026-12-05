@@ -279,7 +279,7 @@ async function run() {
       finalClaim.length === 1 && finalClaim[0].attempts === 10 && finalClaim[0].reconcile_only === false,
       finalClaim,
     );
-    const notice = buildBlindNotice(blindTargetLabel("chat"));
+    const notice = buildBlindNotice(blindTargetLabel("chat"), raceChat);
     const deliveredKey = `report-blind:chat:${raceChat}`;
     ctx.dedupKeys.push(deliveredKey);
     const sent = await sendOpsMessageToUser(
