@@ -149,7 +149,7 @@ export function buildGameLogRows(
     for (const b of side.batters) {
       const name = String(b.name ?? "").trim();
       if (!name) continue;
-      const resolved = resolveBoxscorePlayer({ name, teamId: side.teamId, sourceId: b.playerCode });
+      const resolved = resolveBoxscorePlayer({ name, teamId: side.teamId, sourceId: b.playerCode, gameDate });
       if (!resolved) {
         unresolvedSink?.push({ name, teamId: side.teamId, teamCode, playerType: "batter" });
         continue;
@@ -167,7 +167,7 @@ export function buildGameLogRows(
     for (const p of side.pitchers) {
       const name = String(p.name ?? "").trim();
       if (!name) continue;
-      const resolved = resolveBoxscorePlayer({ name, teamId: side.teamId, sourceId: p.pcode });
+      const resolved = resolveBoxscorePlayer({ name, teamId: side.teamId, sourceId: p.pcode, gameDate });
       if (!resolved) {
         unresolvedSink?.push({ name, teamId: side.teamId, teamCode, playerType: "pitcher" });
         continue;

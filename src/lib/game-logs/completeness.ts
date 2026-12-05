@@ -98,7 +98,7 @@ export interface MissingRequiredField {
 }
 
 /** 테스트/특수 경로용 resolver 주입 지점 — 기본은 SSOT resolvePlayer. */
-export type PlayerResolver = (q: { name: string; teamId: number; sourceId?: unknown }) => { kboId: string } | null;
+export type PlayerResolver = (q: { name: string; teamId: number; sourceId?: unknown; gameDate?: string }) => { kboId: string } | null;
 
 export interface GameIngestionBuild {
   /** strict 검증·resolve를 통과한 canonical row set. missingFields가 있으면 비운다(부분 적재 금지). */
@@ -181,7 +181,7 @@ export function buildGameIngestion(
         }
         continue;
       }
-      const resolved = resolver({ name, teamId: side.teamId, sourceId: b.playerCode });
+      const resolved = resolver({ name, teamId: side.teamId, sourceId: b.playerCode, gameDate });
       if (!resolved) {
         build.unresolved.push({ name, teamId: side.teamId, teamCode, playerType: "batter" });
         continue;
@@ -212,7 +212,7 @@ export function buildGameIngestion(
         }
         continue;
       }
-      const resolved = resolver({ name, teamId: side.teamId, sourceId: p.pcode });
+      const resolved = resolver({ name, teamId: side.teamId, sourceId: p.pcode, gameDate });
       if (!resolved) {
         build.unresolved.push({ name, teamId: side.teamId, teamCode, playerType: "pitcher" });
         continue;

@@ -5,6 +5,7 @@
  */
 
 import { chromium } from "playwright";
+import { applyPlayerAffiliations } from "./lib/player-affiliations.mjs";
 import { readFileSync, writeFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -830,7 +831,7 @@ async function main() {
   const preserved = preserveExistingRosterPlayers(allPlayers, existingMap, canonicalKboId);
   console.log(`  기존 roster 보존(군 복무·미출장 포함): ${preserved}명`);
 
-  const roster = [...allPlayers.values()]
+  const collectedRoster = [...allPlayers.values()]
     .map((p) => ({
       name: p.name,
       kboId: p.kboId,
@@ -841,6 +842,9 @@ async function main() {
       birthDate: p.birthDate ?? null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+
+  // Official announcements win over season-stat team labels, including offseason reruns.
+  const roster = applyPlayerAffiliations(collectedRoster, JSON.parse(readFileSync(join(CONSTANTS_DIR, "player-affiliations.json"), "utf8")));
 
   console.log(`\n✅ 총 ${roster.length}명 (기존 ${existingRoster.length}명)`);
 
