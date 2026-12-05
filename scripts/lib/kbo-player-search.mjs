@@ -110,9 +110,14 @@ function buildPostbackBody(html, teamCode, eventTarget, page) {
   });
 }
 
-function pageEventTarget(html, page) {
-  const numbered = `${PAGER_PREFIX}${page}`;
-  if (html.includes(numbered)) return numbered;
+export function pageEventTarget(html, page) {
+  // btnNoN is a slot within a five-page block, not the absolute page number.
+  // For example page 7 is btnNo2 when the current block starts at page 6.
+  for (const match of html.matchAll(/<a\b[^>]*href=["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = decodeHtml(match[1]);
+    const target = href.match(/__doPostBack\('([^']+)'/i)?.[1];
+    if (stripTags(match[2]) === String(page) && target?.startsWith(PAGER_PREFIX)) return target;
+  }
   if (html.includes(PAGER_NEXT)) return PAGER_NEXT;
   throw new Error(`pager target missing for page ${page}`);
 }
@@ -243,21 +248,39 @@ async function fetchTeamSearchEntriesOnce(teamCode) {
 
   const first = parseSearchPage(html, teamCode);
   const pageCount = Math.max(1, Math.ceil(first.total / 20));
-  const players = [...first.players];
+  const pages = [first];
 
   for (let page = 2; page <= pageCount; page++) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     html = await postback(html, teamCode, pageEventTarget(html, page), page);
-    players.push(...parseSearchPage(html, teamCode).players);
+    pages.push(parseSearchPage(html, teamCode));
   }
 
-  const unique = new Map(players.map((player) => [player.kboId, player]));
-  if (unique.size !== first.total) {
-    throw new Error(
-      `${teamCode} incomplete scan: expected=${first.total}, parsed=${players.length}, unique=${unique.size}`,
-    );
+  return validateTeamSearchPages(pages, teamCode);
+}
+
+export function validateTeamSearchPages(pages, teamCode) {
+  const total = pages[0]?.total;
+  if (!Number.isInteger(total) || total <= 0 || pages.length !== Math.ceil(total / 20)) {
+    throw new Error(`${teamCode} incomplete page count`);
   }
-  return [...unique.values()];
+  const ids = new Set();
+  const players = [];
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    const expected = Math.min(20, total - i * 20);
+    if (page.total !== total || page.players.length !== expected) {
+      throw new Error(`${teamCode} page ${i + 1} count changed or incomplete`);
+    }
+    for (const player of page.players) {
+      if (player.teamCode !== teamCode || ids.has(player.kboId)) {
+        throw new Error(`${teamCode} duplicate or wrong-team player ${player.kboId}`);
+      }
+      ids.add(player.kboId);
+      players.push(player);
+    }
+  }
+  return players;
 }
 
 export async function fetchTeamSearchEntries(teamCode) {

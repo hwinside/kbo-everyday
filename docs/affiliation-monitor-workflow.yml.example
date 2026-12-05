@@ -1,0 +1,74 @@
+# INACTIVE REVIEW DRAFT. Install at .github/workflows/monitor-affiliations.yml
+# only after explicit workflow-push approval. No automatic roster writes or merge.
+name: Monitor player affiliations (read only)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 23 * * *' # 08:00 KST, separate from 05:00 season-stat collection
+permissions:
+  contents: read
+concurrency:
+  group: affiliation-monitor-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      AFFILIATION_OUTPUT_DIR: ${{ github.workspace }}/state/affiliation-monitor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Restore previous complete observation
+        uses: actions/cache/restore@v4
+        with:
+          path: state/affiliation-monitor
+          key: affiliation-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            affiliation-v1-${{ github.ref_name }}-
+      - name: Contract tests
+        run: node --test tests/affiliation-monitor.test.mjs
+      - name: Collect all ten teams
+        id: collect
+        run: node scripts/monitor-player-affiliations.mjs
+      - name: Preserve result and last good snapshot (including failures)
+        if: always() && steps.collect.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: state/affiliation-monitor
+          key: affiliation-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: affiliation-monitor-${{ github.run_id }}-${{ github.run_attempt }}
+          path: state/affiliation-monitor
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Direct Slack delivery (no Mac mini or OpenClaw)
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.AFFILIATION_SLACK_WEBHOOK_URL }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs/promises';
+          let result;
+          try { result = JSON.parse(await fs.readFile(`${process.env.AFFILIATION_OUTPUT_DIR}/result.json`, 'utf8')); }
+          catch { result = { status: 'source_error', notify: true }; }
+          if (process.env.JOB_STATUS !== 'success') result = { status: 'workflow_error', notify: true };
+          if (!result.notify) process.exit(0);
+          if (!process.env.SLACK_WEBHOOK_URL) throw new Error('AFFILIATION_SLACK_WEBHOOK_URL is not configured');
+          const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+          const text = `[소속 감지] ${result.status} / 후보 ${result.candidates?.length ?? 0}건 (자동 반영 아님)\n${run}`;
+          let response;
+          try {
+            response = await fetch(process.env.SLACK_WEBHOOK_URL, {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ text }), signal: AbortSignal.timeout(15000),
+            });
+          } catch { throw new Error('Slack transport failed; delivery unconfirmed (no blind retry)'); }
+          if (!response.ok || (await response.text()).trim() !== 'ok') throw new Error('Slack delivery not acknowledged');
+          JS
