@@ -38,7 +38,7 @@ Repeat replay from candidate's worktree into `head.json`; use a separately appro
 node scripts/baseball-qa/quality/pair.mjs /private/base.json /private/head.json /private/pairs.json
 ```
 
-Reviewer checks: no network data read on replay; no DB writes; missing/corrupt snapshot cannot masquerade as success; provider failure/budget exhaustion and conversation barriers; input coverage; actual source year/revision/hash; full answer and trace consistency. Tests here cover artifact logic, not full pipeline/network isolation; those require independent integration checks.
+Reviewer checks: no network data read on replay; no DB writes; missing/corrupt snapshot cannot masquerade as success; provider failure/budget exhaustion and conversation barriers; input coverage; actual source year/revision/hash; full answer and trace consistency. The registered gate includes artifact tests, the real mapper HTTP stub test, and `run.test.ts` offline integration tests through the actual runner loop. Synthetic adapters check frozen mapper wiring, sticky missing/network/budget/provider failures, dependent-turn blocking, unrelated-turn survival, and fetch restoration. They do not validate real pipeline answer quality, actual provider configuration/billing, or real two-turn definitionContext propagation; those still require independent checks. The importable `runQuality` seam is test-only; the CLI has no adapter override and always loads its own production adapters. Run this gate from a clean tracked tree (the runner enforces that requirement); local synthetic artifacts remain under ignored `.qa-tmp/`.
 
 ## Reporting
 
