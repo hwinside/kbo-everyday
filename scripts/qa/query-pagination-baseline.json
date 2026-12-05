@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generatedFrom": "dd3e7dff3809d09f2f1c65533a7ff62a3efb5dc8",
+  "generatedFrom": "633f74e2d39e9e83c1cde5c737df8fb763de4eeb",
   "violations": {
     "0034fe9a6a6cff327c64": {
       "count": 1,
@@ -62,13 +62,6 @@
       "count": 1,
       "kind": "unbounded_growing_select",
       "file": "src/app/api/admin/dedup-photos/route.ts",
-      "subject": "posts",
-      "detail": "add a bound, unique-key lookup, or query-guard annotation"
-    },
-    "0c5908fcb82ae45e17f8": {
-      "count": 1,
-      "kind": "unbounded_growing_select",
-      "file": "src/app/(main)/profile/[userId]/page.tsx",
       "subject": "posts",
       "detail": "add a bound, unique-key lookup, or query-guard annotation"
     },
@@ -189,6 +182,13 @@
       "kind": "unbounded_growing_select",
       "file": "scripts/roster-supabase-purge.mjs",
       "subject": "players_roster",
+      "detail": "add a bound, unique-key lookup, or query-guard annotation"
+    },
+    "26d8bdcc9580bab1c92d": {
+      "count": 1,
+      "kind": "unbounded_growing_select",
+      "file": "src/app/(main)/profile/[userId]/page.tsx",
+      "subject": "posts",
       "detail": "add a bound, unique-key lookup, or query-guard annotation"
     },
     "286a48aba0655869bcef": {
