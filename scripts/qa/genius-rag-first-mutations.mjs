@@ -387,8 +387,8 @@ const MUTATIONS = [
   {
     name: "r30 일반 답변 한글 수량 정규화 제거 — 질문 밖 177을 허용한다",
     file: RETRIEVE,
-    from: 'const tokens = normalizeSinoKoreanQuantities(answer, QUANTITY_COUNTERS).match(',
-    to: 'const tokens = answer.match(',
+    from: 'normalizeSinoKoreanQuantities(withoutPositionLabelDigits(text), QUANTITY_COUNTERS).match(',
+    to: 'withoutPositionLabelDigits(text).match(',
     smoke: "scripts/qa/genius-stat-definition-smoke.ts",
   },
   {
