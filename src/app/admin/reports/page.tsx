@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
+import { ContentModerationPanel, DirectContentModeration } from "@/components/admin/ContentModerationPanel";
+import type { ModerationTarget } from "@/lib/moderation/admin-content";
 
 interface TicketSummary {
   id: number;
@@ -21,6 +23,7 @@ interface ReportRow {
   detail: string | null;
   created_at: string;
   ticket: TicketSummary | null;
+  moderation?: ModerationTarget | null;
   game_review?: { id: number; game_id?: string; content: string; is_hidden: boolean; deleted_at: string | null } | null;
 }
 
@@ -37,6 +40,7 @@ export default function AdminReportsPage() {
   const [items, setItems] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [loadError, setLoadError] = useState("");
   const [moderationError, setModerationError] = useState("");
   const [moderating, setModerating] = useState(false);
 
@@ -62,7 +66,7 @@ export default function AdminReportsPage() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      setLoading(true);
+      setLoading(true); setLoadError("");
       try {
         const res = await fetch("/api/admin/reports", {
           headers: { "x-admin-pin": getPin() },
@@ -71,7 +75,7 @@ export default function AdminReportsPage() {
         const json = await res.json();
         if (!cancelled) setItems(json.data as ReportRow[]);
       } catch {
-        if (!cancelled) setItems([]);
+        if (!cancelled) { setItems([]); setLoadError("신고 목록을 불러오지 못했습니다. 새로고침해 주세요."); }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -81,6 +85,10 @@ export default function AdminReportsPage() {
       cancelled = true;
     };
   }, [getPin]);
+
+  function updateTarget(target: ModerationTarget) {
+    setItems(previous => previous.map(row => row.target_type === target.target_type && row.target_id === target.id ? { ...row, moderation: target } : row));
+  }
 
   const filtered = useMemo(
     () => (typeFilter === "all" ? items : items.filter((i) => i.target_type === typeFilter)),
@@ -118,7 +126,9 @@ export default function AdminReportsPage() {
           </select>
         </div>
 
-        {filtered.length === 0 ? (
+        <DirectContentModeration onChanged={updateTarget} />
+        {loadError && <p role="alert" className="mb-3 text-red-400">{loadError}</p>}
+        {!loadError && filtered.length === 0 ? (
           <div className="py-16 text-center text-[#8E8E93]">신고 없음</div>
         ) : (
           <div className="space-y-2">
@@ -154,6 +164,7 @@ export default function AdminReportsPage() {
                   )}
                 </p>
                 {r.detail && <p className="text-xs text-[#8E8E93] mt-1">{r.detail}</p>}
+                {r.moderation && <ContentModerationPanel target={r.moderation} onChanged={updateTarget} />}
                 {r.game_review && <div className="mt-3 rounded-lg border border-white/10 p-3 text-sm">
                   {r.game_review.game_id && <a className="underline" href={`/games/${r.game_review.game_id}`}>경기 보기</a>}
                   <p className="my-2 whitespace-pre-wrap break-words">{r.game_review.content}</p>

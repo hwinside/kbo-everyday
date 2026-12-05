@@ -3,6 +3,8 @@ import { supabaseAdmin as supabase } from "@/lib/supabase/admin";
 import { supabaseErrorResponse } from "@/lib/supabase/error";
 import { isAdminAuthedRequest } from "@/lib/admin/pin";
 
+import { loadModerationTargets, MODERATION_TYPES } from "@/lib/moderation/admin-content";
+
 // 운영자 신고 조회 (2026-07-25) — reports 테이블은 그간 조회 UI가 없어 조용히 누적됐다.
 // ticket 웃돈 신고는 auto_blind 트리거(post/comment/chat 전용) 대상이 아니라 여기서만 확인 가능.
 export async function GET(req: NextRequest) {
@@ -68,15 +70,24 @@ export async function GET(req: NextRequest) {
   if (commentResult.error) return supabaseErrorResponse(commentResult.error);
   const reviewMap = new Map((reviewResult.data ?? []).map(r => [r.id, r]));
   const commentMap = new Map((commentResult.data ?? []).map(r => [r.id, r]));
+  const moderationMap = new Map();
+  try {
+    const groups = await Promise.all(MODERATION_TYPES.map(type => loadModerationTargets(type,
+      [...new Set(rows.filter(row => row.target_type === type).map(row => row.target_id))])));
+    for (const targets of groups) for (const target of targets) moderationMap.set(`${target.target_type}:${target.id}`, target);
+  } catch {
+    return NextResponse.json({ error: "운영 처리 상태 조회에 실패했습니다." }, { status: 503 });
+  }
   const enriched = rows.map((r) => {
     const t = r.target_type === "ticket" ? ticketMap.get(r.target_id) ?? null : null;
     return {
       ...r,
+      moderation: moderationMap.get(`${r.target_type}:${r.target_id}`) ?? null,
       reporter_nickname: nicknameMap.get(r.reporter_id) ?? null,
       ticket: t,
       game_review: r.target_type === "game_review" ? reviewMap.get(r.target_id) ?? null : r.target_type === "game_review_comment" ? commentMap.get(r.target_id) ?? null : null,
     };
   });
 
-  return NextResponse.json({ data: enriched });
+  return NextResponse.json({ data: enriched }, { headers: { "Cache-Control": "no-store" } });
 }
