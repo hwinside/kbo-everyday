@@ -1444,23 +1444,29 @@ export function hasNumericCharacter(answer: string): boolean {
 }
 
 /**
- * 답변의 숫자 토큰이 전부 기준 텍스트(질문) 안에 있는가 — GENERAL 답변 전용.
- *
- * 근거 없는 일반 지식 답변은 수치를 새로 만들면 안 되고, 유저가 직접 준 수치
- * (`wRC+ 88`·`WAR 4`)를 되받아 해석하는 것만 허용한다. 판정 단위는 숫자 토큰
- * (연속 숫자열 + 소수점)이다. 명시적 한자어 수량은 표기만 정규화한 뒤 같은
- * 토큰 기준을 적용한다 — 문자 단위로 비교하면 `8`이 `88` 안에 있어 무의미해진다.
- * 반대가설 없는 기계 대조(문자열 포함 확인)라 코드 가드 자격이 있다.
+ * Closed position nouns contain identifiers, not measured quantities. Mask the
+ * complete noun only, never its digit globally. Conservative word/particle
+ * boundaries keep decimals, longer numbers and unrelated compounds numeric.
+ * Apply to BOTH sides: asking about a 2루수 cannot license an invented WAR 2.
+ */
+function withoutPositionLabelDigits(text: string): string {
+  return text.replace(
+    /(?<![\p{L}\p{N}_.+\-])[123]루수(?=$|[\s\p{P}]|(?:은|는|이|가|을|를|의|와|과|로|에|에게|에서|부터|까지|라는|라고|입니다|이다)(?=$|[\s\p{P}]))/gu,
+    "내야수",
+  );
+}
+
+/**
+ * GENERAL answers may echo question numbers, not invent measured quantities.
+ * The three lexical position names are not quantities; every remaining numeric
+ * token still requires an exact question token. No small-number, rule-number,
+ * example, percentage or record-value allowance is introduced.
  */
 export function numericTokensSubsetOf(answer: string, baseText: string): boolean {
-  const tokens = normalizeSinoKoreanQuantities(answer, QUANTITY_COUNTERS).match(/\p{N}+(?:[.]\p{N}+)?/gu) ?? [];
+  const tokensOf = (text: string) => normalizeSinoKoreanQuantities(withoutPositionLabelDigits(text), QUANTITY_COUNTERS).match(/\p{N}+(?:[.]\p{N}+)?/gu) ?? [];
+  const tokens = tokensOf(answer);
   if (tokens.length === 0) return true;
-  const baseTokens = new Set(normalizeSinoKoreanQuantities(baseText, QUANTITY_COUNTERS).match(/\p{N}+(?:[.]\p{N}+)?/gu) ?? []);
-  // ⚠️ strict subset 만 허용한다 — 예외 없음 (삼순 2026-08-10 NO-GO ①).
-  //   초안의 "정수 0~12 룰 어휘 허용"은 `WAR이 5`·`홈런 5개`를 통과시켰고,
-  //   `5,000개`는 콤마 분할된 토큰 `5`·`000`이 각각 범위 안이라 통과했다 —
-  //   "질문 밖 숫자 금지" 계약이 깨진다. 루 이름(1루·2루·3루)은 숫자 허용이 아니라
-  //   프롬프트가 숫자 없는 서술("모든 베이스에 주자가 남은 채")로 풀게 한다.
+  const baseTokens = new Set(tokensOf(baseText));
   return tokens.every((token) => baseTokens.has(token));
 }
 

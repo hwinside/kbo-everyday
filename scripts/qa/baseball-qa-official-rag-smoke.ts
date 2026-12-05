@@ -661,6 +661,57 @@ check("GENERAL 숫자 계약: 질문 밖 연도·기록치는 기계 폐기", ()
   }
 });
 
+check("GENERAL position nouns: defensive labels do not create new quantities", () => {
+  for (const answer of [
+    "유격수→2루수→1루수로 이어지는 병살이며 숫자는 수비 번호입니다.",
+    "유격수가 2루수에게, 2루수가 1루수에게 송구하는 병살입니다.",
+    "1루수, 2루수, 3루수는 내야 포지션 이름입니다.",
+  ]) {
+    const value = validateRagResponse(JSON.stringify({ status: RAG_GENERAL_SENTINEL, answer }), {
+      generalFallback: { question: "6-4-3이 뭐야" },
+    });
+    assert.equal(value.kind, "general", answer);
+  }
+});
+
+check("GENERAL position nouns: adjacent invented facts stay rejected", () => {
+  for (const answer of [
+    "2루수의 WAR은 5입니다.", "1루수는 홈런 56개를 쳤습니다.",
+    "3루수의 타율은 0.312입니다.", "2루수는 2026년에 입단했습니다.",
+    "1루수는 9이닝을 수비합니다.", "3루수는 5,000개를 기록했습니다.",
+    "2루수의 WAR은 2입니다.", "예를 들어 타율은 0.300입니다.",
+    "12루수입니다.", "0.2루수입니다.", "-1루수입니다.", "2루수익입니다.", "십2루수입니다.",
+  ]) {
+    const value = validateRagResponse(JSON.stringify({ status: RAG_GENERAL_SENTINEL, answer }), {
+      generalFallback: { question: "2루수란 뭐야?" },
+    });
+    assert.equal(value.kind, "insufficient", answer);
+    assert.equal(value.kind === "insufficient" && value.reason, "numeric_not_in_question", answer);
+  }
+  assert.equal(numericTokensSubsetOf("2루수의 WAR은 2입니다.", "2루수의 WAR이 2면?"), true);
+});
+
+for (const [answer, expectedSource] of [
+  ["유격수→2루수→1루수로 이어지는 병살이며 숫자는 수비 번호입니다.", "llm"],
+  ["유격수→2루수→1루수로 이어지며 이 선수의 WAR은 5입니다.", "unsure"],
+] as const) {
+  checkAsync(`position labels pipeline keeps numeric boundary: ${expectedSource}`, async () => {
+    let generations = 0;
+    const { deps } = makeDeps({
+      searchOfficialRag: async () => [OFFICIAL],
+      callOfficialRagLlm: async () => {
+        generations++;
+        return { text: JSON.stringify({ status: RAG_GENERAL_SENTINEL, answer }), inputTokens: 1, outputTokens: 1 };
+      },
+    });
+    const value = await answerQuestion("synthetic-user", "6-4-3이 뭐야", deps);
+    assert.equal(generations, 1);
+    assert.equal(value.source, expectedSource);
+    if (expectedSource === "llm") assert.equal(value.answer, answer);
+    else assert.notEqual(value.answer, answer);
+  });
+}
+
 check("numericTokensSubsetOf: strict subset — 예외 없음, 토큰 단위 대조", () => {
   assert.equal(numericTokensSubsetOf("8개의 팀", "88점"), false, "8이 88 안에 있다고 통과하면 안 된다");
   assert.equal(numericTokensSubsetOf("82개나 됩니다", "882점"), false);
