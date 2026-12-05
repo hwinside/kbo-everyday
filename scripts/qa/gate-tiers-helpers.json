@@ -179,7 +179,6 @@
     "qa:relay-delta",
     "qa:relay-inning-runs",
     "qa:relay-inning-snapshot",
-    "qa:report-blind",
     "qa:report-blind:db",
     "qa:resolve-player",
     "qa:result-tone",
