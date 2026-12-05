@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     p_expected_hidden: input.expectedHidden, p_reason: input.reason.trim(),
   });
   if (error) {
-    const status = error.code === "40001" ? 409 : error.code === "P0002" ? 404 : error.code === "22023" ? 400 : 503;
+    const status = (error.code === "PT409" || error.code === "40001") ? 409 : error.code === "P0002" ? 404 : error.code === "22023" ? 400 : 503;
     return reply({ error: status === 409 ? "상태가 변경됐습니다. 다시 조회해 주세요." : status === 400 ? "이 대상은 숨김·복구할 수 없습니다." : "처리에 실패했습니다. 다시 조회해 주세요." }, status);
   }
   return reply({ ok: true, ...data });
