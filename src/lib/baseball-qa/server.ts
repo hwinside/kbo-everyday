@@ -229,10 +229,11 @@ export async function callLlm(
 export async function mapGlossaryDefinition(
   question: string,
   candidateTerms: string[],
+  glossary?: GlossaryEntry[],
 ): Promise<{ term: string | null; inputTokens: number | null; outputTokens: number | null }> {
   if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY missing");
   const systemPrompt = GLOSSARY_MAPPER_SYSTEM_PROMPT;
-  const entries = await loadGlossary().catch(() => []);
+  const entries = glossary ?? await loadGlossary().catch(() => []);
   const candidates = candidateTerms.map(term => ({
     term, aliases: entries.find(entry => entry.term === term)?.aliases ?? [],
     answer: entries.find(entry => entry.term === term)?.answer ?? "",
