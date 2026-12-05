@@ -24,8 +24,10 @@ not make KBO a current-transfer authority.
 Known canonical ID + matching name + different team becomes `needs_evidence`.
 Unknown IDs and name mismatches become `identity_hold`. Names alone never join
 players. Foreign numeric aliases are deliberately held, not guessed. A KBO stale
-team (including a team superseded by the affiliation ledger) is a discrepancy,
-not authorization to reverse that ledger. Missing players never imply release.
+team explained by the latest effective validated affiliation event is classified
+as `source_lagging` in a separate list, excluded from candidates and their alert
+fingerprint. Future events and older chain links do not suppress discrepancies.
+The ledger is required at runtime; missing/corrupt/conflicting evidence fails closed. Missing players never imply release.
 Dates and transfer types remain unknown; this detector never edits roster,
 ledger, season stats or historical posts, and never opens or merges a transfer PR.
 

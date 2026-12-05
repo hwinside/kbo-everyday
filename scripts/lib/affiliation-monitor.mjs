@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { applyPlayerAffiliations } from './player-affiliations.mjs';
 import { KBO_TEAM_CODES, normalizePlayerName } from './kbo-player-search.mjs';
 
 const SOURCE = 'https://www.koreabaseball.com/Player/Search.aspx';
@@ -48,7 +49,7 @@ export function validateSnapshot(snapshot) {
   });
 }
 
-export function compareSnapshot(snapshot, roster, previous = null) {
+export function compareSnapshot(snapshot, roster, previous = null, affiliations = []) {
   validateSnapshot(snapshot);
   if (previous) {
     validateSnapshot(previous);
@@ -64,12 +65,30 @@ export function compareSnapshot(snapshot, roster, previous = null) {
     if (!id || id === 'undefined' || !normalizePlayerName(player.name) || canonical.has(id)) throw new Error('ambiguous canonical roster');
     canonical.set(id, player);
   }
+  const asOf = new Date(Date.parse(snapshot.observedAt) + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  // Reuse the ledger contract: exact ID/name, valid dates/teams, no duplicate
+  // dates or broken chains. Invalid evidence fails closed; it never hides a signal.
+  applyPlayerAffiliations(roster, affiliations, asOf);
+  const latest = new Map();
+  for (const event of affiliations) {
+    if (event.effectiveDate <= asOf && (!latest.has(event.kboId) ||
+        event.effectiveDate > latest.get(event.kboId).effectiveDate)) latest.set(event.kboId, event);
+  }
+  const sourceLagging = [];
   const candidates = [];
   for (const player of snapshot.players) {
     const known = canonical.get(player.kboId);
     const status = !known || normalizePlayerName(known.name) !== normalizePlayerName(player.name)
       ? 'identity_hold' : known.teamId !== player.teamId ? 'needs_evidence' : null;
     if (!status) continue;
+    const event = latest.get(player.kboId);
+    if (status === 'needs_evidence' && event?.fromTeamId === player.teamId &&
+        event.toTeamId === known.teamId) {
+      sourceLagging.push({ canonicalKboId: player.kboId, name: known.name,
+        status: 'source_lagging', sourceTeamId: player.teamId, currentTeamId: known.teamId,
+        effectiveDate: event.effectiveDate, source: SOURCE, sourceUrl: event.sourceUrl });
+      continue;
+    }
     const signal = { canonicalKboId: known ? player.kboId : null, sourceKboId: player.kboId,
       name: player.name, canonicalName: known?.name ?? null,
       fromTeamId: known?.teamId ?? null, toTeamId: player.teamId, status };
@@ -78,7 +97,7 @@ export function compareSnapshot(snapshot, roster, previous = null) {
   }
   // Missing players are not classified as released. An old KBO team can also be stale.
   // No announcement date, move type or effective date is inferred from this snapshot.
-  return { schemaVersion: 1, status: candidates.length ? 'candidates' : 'no_change',
-    observedAt: snapshot.observedAt, candidates,
+  return { schemaVersion: 1, status: candidates.length ? 'candidates' : sourceLagging.length ? 'source_lagging' : 'no_change',
+    observedAt: snapshot.observedAt, candidates, sourceLagging,
     fingerprint: key(candidates.map(({ signalKey }) => signalKey).sort()) };
 }

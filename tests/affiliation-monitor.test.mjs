@@ -96,15 +96,17 @@ test('runner preserves last-good bytes on fetch failure and corrupt state', asyn
   try {
     const current = await snapshot();
     const rosterPath = path.join(dir, 'roster.json');
+    const affiliationsPath = path.join(dir, 'affiliations.json');
+    await fs.writeFile(affiliationsPath, '[]');
     await fs.writeFile(rosterPath, JSON.stringify(current.players));
-    assert.equal((await runMonitor({ output: dir, rosterPath, fetchTeam: async code => rows(code) })).status, 'no_change');
+    assert.equal((await runMonitor({ output: dir, rosterPath, affiliationsPath, fetchTeam: async code => rows(code) })).status, 'no_change');
     const before = await fs.readFile(path.join(dir, 'last-good.json'), 'utf8');
-    assert.equal((await runMonitor({ output: dir, rosterPath, fetchTeam: async () => { throw new Error('HTTP 503'); } })).status, 'source_error');
+    assert.equal((await runMonitor({ output: dir, rosterPath, affiliationsPath, fetchTeam: async () => { throw new Error('HTTP 503'); } })).status, 'source_error');
     assert.equal(await fs.readFile(path.join(dir, 'last-good.json'), 'utf8'), before);
     assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'result.json'))).status, 'source_error');
     await fs.writeFile(path.join(dir, 'last-good.json'), '{broken');
     let fetched = false;
-    assert.equal((await runMonitor({ output: dir, rosterPath, fetchTeam: async code => { fetched = true; return rows(code); } })).status, 'source_error');
+    assert.equal((await runMonitor({ output: dir, rosterPath, affiliationsPath, fetchTeam: async code => { fetched = true; return rows(code); } })).status, 'source_error');
     assert.equal(fetched, false);
     assert.equal(await fs.readFile(path.join(dir, 'last-good.json'), 'utf8'), '{broken');
   } finally {
@@ -120,4 +122,39 @@ test('pager uses visible page labels, not absolute numbered-button IDs', async (
   assert.equal(pageEventTarget(link(1, 1) + link(2, 2), 2), prefix + 'btnNo2');
   assert.equal(pageEventTarget(link(5, 5) + prefix + 'btnNext', 6), prefix + 'btnNext');
   assert.throws(() => pageEventTarget(link(1, 6), 7), /missing/);
+});
+
+const move = (player, fromTeamId, toTeamId, effectiveDate = '2026-12-03') => ({
+  kboId: player.kboId, name: player.name, fromTeamId, toTeamId, effectiveDate,
+  announcedAt: effectiveDate, backNo: '-', sourceUrl: 'https://www.ssglanders.com/media/news/detail?idx=19964',
+});
+test('latest effective ledger explains source lag without reverse candidate or fingerprint noise', async () => {
+  const current = await snapshot();
+  const roster = structuredClone(current.players);
+  roster[0].teamId = 8;
+  const result = compareSnapshot(current, roster, null, [move(roster[0], 1, 8)]);
+  assert.equal(result.status, 'source_lagging');
+  assert.equal(result.candidates.length, 0);
+  assert.equal(result.sourceLagging[0].currentTeamId, 8);
+  assert.equal(result.sourceLagging[0].sourceTeamId, 1);
+  assert.equal(result.fingerprint, compareSnapshot(current, current.players).fingerprint);
+});
+test('future, older-chain and unexplained changes do not suppress candidates', async () => {
+  const current = await snapshot();
+  const roster = structuredClone(current.players);
+  roster[0].teamId = 8;
+  assert.equal(compareSnapshot(current, roster, null, [move(roster[0], 1, 8, '2026-12-06')]).candidates[0].status, 'needs_evidence');
+  assert.equal(compareSnapshot(current, roster).candidates[0].status, 'needs_evidence');
+  roster[0].teamId = 7;
+  const chain = [move(roster[0], 1, 8, '2026-12-01'), move(roster[0], 8, 7, '2026-12-03')];
+  assert.equal(compareSnapshot(current, roster, null, chain).candidates[0].status, 'needs_evidence');
+});
+test('malformed, name-mismatched and conflicting ledgers cannot hide signals', async () => {
+  const current = await snapshot();
+  const roster = structuredClone(current.players);
+  roster[0].teamId = 8;
+  const event = move(roster[0], 1, 8);
+  assert.throws(() => compareSnapshot(current, roster, null, [{ ...event, name: '다른선수' }]), /Invalid affiliation/);
+  assert.throws(() => compareSnapshot(current, roster, null, [event, event]), /Conflicting affiliation/);
+  assert.throws(() => compareSnapshot(current, roster, null, [{ ...event, effectiveDate: '2026-02-30' }]), /Invalid affiliation/);
 });

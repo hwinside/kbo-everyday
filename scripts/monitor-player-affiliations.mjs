@@ -14,14 +14,15 @@ async function atomicJson(file, value) {
   await fs.writeFile(temporary, JSON.stringify(value, null, 2) + '\n');
   await fs.rename(temporary, file);
 }
-export async function runMonitor({ output, rosterPath = path.join(root, 'src/lib/constants/players-roster.json'), fetchTeam = fetchTeamSearchEntries }) {
+export async function runMonitor({ output, rosterPath = path.join(root, 'src/lib/constants/players-roster.json'), affiliationsPath = path.join(root, 'src/lib/constants/player-affiliations.json'), fetchTeam = fetchTeamSearchEntries }) {
 await fs.mkdir(output, { recursive: true });
 try {
   const previous = await optionalJson(path.join(output, 'last-good.json'));
   const previousResult = await optionalJson(path.join(output, 'result.json'));
   const roster = JSON.parse(await fs.readFile(rosterPath, 'utf8'));
+  const affiliations = JSON.parse(await fs.readFile(affiliationsPath, 'utf8'));
   const snapshot = await collectSnapshot(fetchTeam);
-  const result = compareSnapshot(snapshot, roster, previous);
+  const result = compareSnapshot(snapshot, roster, previous, affiliations);
   result.notify = previousResult?.fingerprint !== result.fingerprint || previousResult?.status === 'source_error';
   await atomicJson(path.join(output, 'last-good.json'), snapshot);
   await atomicJson(path.join(output, 'result.json'), result);
