@@ -26,12 +26,28 @@ export function blindTargetLabel(targetType: string): string {
   }
 }
 
-/** 블라인드 처리 안내 쪽지 문안(하린아빠 승인 문안, 대상 라벨만 치환). */
-export function buildBlindNotice(label: string): string {
+/** 배포 전 발송된 쪽지의 멱등 확인 전용. 신규 발송에 사용하지 않는다. */
+export function buildLegacyBlindNotice(label: string): string {
   return [
     "안녕하세요, 크보팬 운영팀입니다.",
     `회원님이 작성하신 ${label}이(가) 여러 이용자의 신고를 받아, 커뮤니티 운영정책(욕설·비방·인신공격 금지)에 따라 블라인드 처리되었음을 안내드립니다.`,
     "크보팬은 모든 팬이 존중받으며 응원할 수 있는 공간을 지향합니다.",
     "반복될 경우 채팅 이용이 제한될 수 있습니다. 건강한 응원 문화에 협조 부탁드립니다.",
+  ].join("\n");
+}
+
+/** 신고 누적은 위반 확정이 아니다. 원문을 재노출하지 않고 유형·번호로 식별한다. */
+export function buildBlindNotice(label: string, targetId?: number): string {
+  const isChat = label === blindTargetLabel("chat");
+  return [
+    "안녕하세요, 크보팬 운영팀입니다.",
+    `대상: ${label}${targetId === undefined ? "" : ` #${targetId}`}`,
+    isChat
+      ? "여러 이용자의 신고가 접수되어 해당 채팅 메시지가 삭제되었습니다. 신고 누적만으로 운영정책 위반이 확정되는 것은 아닙니다."
+      : "여러 이용자의 신고가 접수되어 해당 콘텐츠가 임시로 숨겨졌습니다. 신고 누적만으로 운영정책 위반이 확정되는 것은 아닙니다.",
+    isChat
+      ? "삭제된 채팅 메시지는 원문이 남아 있지 않아 복구되지 않습니다."
+      : "운영팀이 내용과 맥락을 검토하고, 위반이 확인되지 않으면 다시 보이도록 조치하겠습니다.",
+    "이의가 있거나 설명이 필요한 경우 이 쪽지에 답장해 주세요. 운영팀이 직접 확인합니다.",
   ].join("\n");
 }

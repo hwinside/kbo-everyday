@@ -4,7 +4,7 @@ import {
   sendOpsMessageToUser,
   verifyOpsMessageByDedupKey,
 } from "@/lib/cs/send-ops-message";
-import { buildBlindNotice, blindTargetLabel } from "@/lib/moderation/report-blind";
+import { buildBlindNotice, buildLegacyBlindNotice, blindTargetLabel } from "@/lib/moderation/report-blind";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -81,9 +81,25 @@ export async function GET(req: NextRequest) {
       continue;
     }
 
-    const notice = buildBlindNotice(blindTargetLabel(targetType));
+    const notice = buildBlindNotice(blindTargetLabel(targetType), targetId);
     // 멱등키: 대상당 1건 → 발송 성공 후 crash 로 재진입해도 dm_messages UNIQUE 로 중복 차단
     const dedupKey = `report-blind:${targetType}:${targetId}`;
+
+    // 이전 배포에서 발송 후 outbox 완료 전 중단된 건: 옛 문안도 정확한
+    // 수신 대화·운영팀 발신·dedup_key·payload까지 확인하여 재발송 없이 종결.
+    const legacy = await verifyOpsMessageByDedupKey(
+      admin, systemUserId, authorId, dedupKey,
+      buildLegacyBlindNotice(blindTargetLabel(targetType)), null,
+    );
+    if (!legacy.ok) { updateErrors++; failed++; continue; }
+    if (legacy.found) {
+      const { error: uErr } = await admin.from("report_blind_notices")
+        .update({ notified_at: new Date().toISOString(), claimed_at: null, last_error: null })
+        .eq("id", id);
+      if (uErr) updateErrors++;
+      else reconciled++;
+      continue;
+    }
 
     if (reconcileOnly) {
       // attempts 상한에 도달한 claim 이 lease 만료될 때까지 완료되지 않았다.
