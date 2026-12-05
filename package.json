@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "qa:cs-draft-dedupe": "tsx scripts/qa/cs-draft-dedupe-gate.ts",
     "qa:ui:yajal-collect": "node scripts/qa/yajal-user-journey.mjs",
     "qa:yajal-collector-contract": "node --test scripts/qa/yajal-user-journey.test.mjs",
     "qa:game-event-order": "node --import tsx --test tests/game-event-order.test.ts",

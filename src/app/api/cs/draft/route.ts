@@ -61,23 +61,22 @@ export async function POST(request: NextRequest) {
 
   const token = randomBytes(24).toString("base64url");
 
-  const { data, error } = await admin
-    .from("cs_reply_drafts")
-    .insert({
-      token,
-      cs_id: csId,
-      kind,
-      user_id: userId || null,
-      conversation_id: conversationId,
-      feedback_id: feedbackId,
-      body: content,
-      title,
-      cs_content: csContent,
-    })
-    .select("id, token")
-    .single();
+  // query-guard: bounded -- create_cs_reply_draft returns one scalar jsonb result, never a row set.
+  const { data, error } = await admin.rpc("create_cs_reply_draft", {
+    p_draft: {
+      token, cs_id: csId, kind, user_id: userId || null,
+      conversation_id: conversationId, feedback_id: feedbackId,
+      body: content, title, cs_content: csContent,
+    },
+  });
+  if (!error && data?.outcome === "sent") {
+    return NextResponse.json({ error: "draft_already_sent", csId }, { status: 409 });
+  }
+  if (!error && data?.outcome === "target_mismatch") {
+    return NextResponse.json({ error: "target_mismatch" }, { status: 409 });
+  }
 
-  if (error || !data) {
+  if (error || !data?.id || !data?.token) {
     return NextResponse.json({ error: "insert_failed", detail: error?.message }, { status: 500 });
   }
 
@@ -87,6 +86,7 @@ export async function POST(request: NextRequest) {
   const base = (process.env.CS_LINK_BASE || "https://kbo-everyday.vercel.app").replace(/\/$/, "");
   return NextResponse.json({
     ok: true,
+    reused: data.outcome === "reused",
     draftId: data.id,
     token: data.token,
     url: `${base}/api/cs/approve/${data.token}`,
