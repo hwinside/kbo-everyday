@@ -8,5 +8,25 @@
     "effectiveDate": "2026-12-03",
     "backNo": "-",
     "sourceUrl": "https://www.ssglanders.com/media/news/detail?idx=19964"
+  },
+  {
+    "kboId": "68242",
+    "name": "정철원",
+    "fromTeamId": 7,
+    "toTeamId": 10,
+    "announcedAt": "2026-11-20",
+    "effectiveDate": "2026-11-20",
+    "backNo": "-",
+    "sourceUrl": "https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743"
+  },
+  {
+    "kboId": "64340",
+    "name": "임지열",
+    "fromTeamId": 10,
+    "toTeamId": 7,
+    "announcedAt": "2026-11-20",
+    "effectiveDate": "2026-11-20",
+    "backNo": "-",
+    "sourceUrl": "https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743"
   }
 ]
