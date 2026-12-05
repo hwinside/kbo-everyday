@@ -77,6 +77,15 @@ export async function POST(request: NextRequest) {
     .select("id, token")
     .single();
 
+  // The database intake registry claims cs_id atomically, including legacy
+  // drafts. Do not return another capability URL or overwrite an approved body.
+  if (error?.code === "23505") {
+    return NextResponse.json(
+      { error: "draft_already_exists", csId },
+      { status: 409 },
+    );
+  }
+
   if (error || !data) {
     return NextResponse.json({ error: "insert_failed", detail: error?.message }, { status: 500 });
   }
