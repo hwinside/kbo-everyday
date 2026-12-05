@@ -1,3 +1,5 @@
+import affiliations from "../../constants/player-affiliations.json";
+import { getTeamById } from "../../constants/teams";
 import { isStatDefinitionQuestion } from "./definition-intent";
 import { recordPlayerNamesMatch } from "./record-player-identity";
 
@@ -708,6 +710,33 @@ export type SeasonRecordOutcome =
   /** identity 불일치·행 중복 등 신뢰 붕괴. */
   | { kind: "inconsistent" };
 
+/** Current roster identity and season-row affiliation are different facts.
+ * Only a recorded, already-effective transfer may explain a team mismatch.
+ * Preserve the exact-team guard for players without a matching ledger chain.
+ */
+function seasonTeamMatches(row: SeasonRecordRow, id: string, name: string, currentTeam: string | null, now: number): boolean {
+  if ((row.team ?? null) === currentTeam) return true;
+  if (!Number.isFinite(now)) return false;
+  const today = new Date(now + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const moves = affiliations.filter(e => e.kboId === id && e.effectiveDate <= today)
+    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+  if (!moves.length || moves.some(e => !recordPlayerNamesMatch(id, e.name, name))) return false;
+  if (getTeamById(moves[moves.length - 1].toTeamId)?.shortName !== currentTeam) return false;
+  const seasonStart = `${SUPPORTED_SEASON}-01-01`;
+  const seasonEnd = `${SUPPORTED_SEASON + 1}-01-01`;
+  let start = "0000-01-01";
+  let teamId = moves[0].fromTeamId;
+  let matched = false;
+  for (const move of moves) {
+    if (move.fromTeamId !== teamId) return false;
+    if (start < seasonEnd && move.effectiveDate > seasonStart
+        && getTeamById(teamId)?.shortName === row.team) matched = true;
+    start = move.effectiveDate;
+    teamId = move.toTeamId;
+  }
+  return matched;
+}
+
 /**
  * 조회 결과를 답변 가능한 형태로 확정한다.
  *
@@ -735,7 +764,7 @@ export function resolveSeasonRecord(
   if (expectedName !== undefined &&
       (typeof row.name !== "string" || /[\r\n<>]/.test(row.name)
         || !recordPlayerNamesMatch(expectedKboId, row.name, expectedName)
-        || (row.team ?? null) !== (expectedTeam ?? null))) {
+        || !seasonTeamMatches(row, expectedKboId, expectedName, expectedTeam ?? null, now))) {
     return { kind: "inconsistent" };
   }
 
