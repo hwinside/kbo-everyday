@@ -61,6 +61,7 @@ export async function POST(request: NextRequest) {
 
   const token = randomBytes(24).toString("base64url");
 
+  // query-guard: bounded -- create_cs_reply_draft returns one scalar jsonb result, never a row set.
   const { data, error } = await admin.rpc("create_cs_reply_draft", {
     p_draft: {
       token, cs_id: csId, kind, user_id: userId || null,
