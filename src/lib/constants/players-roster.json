@@ -5807,10 +5807,10 @@
   {
     "name": "임지열",
     "kboId": "64340",
-    "teamId": 10,
+    "teamId": 7,
     "position": "외야수",
-    "backNo": "29",
-    "team": "키움",
+    "backNo": "-",
+    "team": "롯데",
     "birthDate": "1995-08-22"
   },
   {
@@ -6419,10 +6419,10 @@
   {
     "name": "정철원",
     "kboId": "68242",
-    "teamId": 7,
+    "teamId": 10,
     "position": "투수",
-    "backNo": "65",
-    "team": "롯데",
+    "backNo": "-",
+    "team": "키움",
     "birthDate": "1999-03-27"
   },
   {
