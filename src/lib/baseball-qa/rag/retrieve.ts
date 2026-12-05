@@ -1444,14 +1444,15 @@ export function hasNumericCharacter(answer: string): boolean {
 }
 
 /**
- * Closed position nouns contain identifiers, not measured quantities. Mask the
- * complete noun only, never its digit globally. Conservative word/particle
- * boundaries keep decimals, longer numbers and unrelated compounds numeric.
- * Apply to BOTH sides: asking about a 2루수 cannot license an invented WAR 2.
+ * Mask the closed position-name stem on both sides, including attached Korean
+ * suffixes. This is lexical numeric classification, not a semantic validity
+ * check of the surrounding word. Do not enumerate particles: asymmetric misses
+ * would let a position digit license a fabricated quantity in the answer.
+ * Keep numeric/Latin identifier boundaries (decimals, signs, longer numbers).
  */
 function withoutPositionLabelDigits(text: string): string {
   return text.replace(
-    /(?<![\p{L}\p{N}_.+\-])[123]루수(?=$|[\s\p{P}]|(?:은|는|이|가|을|를|의|와|과|로|에|에게|에서|부터|까지|라는|라고|입니다|이다)(?=$|[\s\p{P}]))/gu,
+    /(?<![\p{L}\p{N}_.+\-])[123]루수(?![\p{N}A-Za-z_])/gu,
     "내야수",
   );
 }

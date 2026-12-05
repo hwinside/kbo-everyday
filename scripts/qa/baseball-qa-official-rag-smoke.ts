@@ -680,7 +680,7 @@ check("GENERAL position nouns: adjacent invented facts stay rejected", () => {
     "3루수의 타율은 0.312입니다.", "2루수는 2026년에 입단했습니다.",
     "1루수는 9이닝을 수비합니다.", "3루수는 5,000개를 기록했습니다.",
     "2루수의 WAR은 2입니다.", "예를 들어 타율은 0.300입니다.",
-    "12루수입니다.", "0.2루수입니다.", "-1루수입니다.", "2루수익입니다.", "십2루수입니다.",
+    "12루수입니다.", "0.2루수입니다.", "-1루수입니다.", "십2루수입니다.",
   ]) {
     const value = validateRagResponse(JSON.stringify({ status: RAG_GENERAL_SENTINEL, answer }), {
       generalFallback: { question: "2루수란 뭐야?" },
@@ -689,6 +689,20 @@ check("GENERAL position nouns: adjacent invented facts stay rejected", () => {
     assert.equal(value.kind === "insufficient" && value.reason, "numeric_not_in_question", answer);
   }
   assert.equal(numericTokensSubsetOf("2루수의 WAR은 2입니다.", "2루수의 WAR이 2면?"), true);
+});
+
+check("position stems use symmetric boundaries without a particle allowlist", () => {
+  for (const suffix of ["란 뭐야?", "도 알려줘", "한테 물어볼게", "처럼", "조차", "에게서", "→유격수", "↔유격수", "익입니다."]) {
+    for (const digit of [1, 2, 3]) {
+      const question = `${digit}루수${suffix}`;
+      assert.equal(numericTokensSubsetOf(`${digit}루수의 WAR은 ${digit}입니다.`, question), false, question);
+      assert.equal(numericTokensSubsetOf(`${digit}루수${suffix}`, "포지션 설명"), true, question);
+    }
+  }
+  assert.equal(numericTokensSubsetOf("3루수의 타율은 3할입니다.", "3루수한테 물어볼게"), false);
+  for (const label of ["12루수", "0.2루수", "-1루수", "2루수2", "2루수A"]) {
+    assert.equal(numericTokensSubsetOf(label, "포지션 설명"), false, label);
+  }
 });
 
 for (const [answer, expectedSource] of [
