@@ -93,6 +93,9 @@
     "live_activity_started",
     "live_activity_started_users",
     "live_activity_tokens",
+    "moderation_device_accounts",
+    "moderation_device_sessions",
+    "moderation_devices",
     "news_clipping_digests",
     "news_clipping_sends",
     "news_discussions",
@@ -154,6 +157,7 @@
     "game_relay_cursor",
     "game_start_watchdog_config",
     "genius_news_ingest_coverage",
+    "moderation_device_config",
     "push_dispatch_config",
     "team_rank_notify_state",
     "venue_cleanup_cursor"
@@ -261,6 +265,12 @@
         "user_id"
       ]
     ],
+    "content_views": [
+      [
+        "content_type",
+        "content_id"
+      ]
+    ],
     "daily_analysis": [
       [
         "date",
@@ -294,6 +304,12 @@
         "fcm_token"
       ]
     ],
+    "game_delivery_snapshots": [
+      [
+        "game_id",
+        "channel"
+      ]
+    ],
     "game_event_state": [
       [
         "game_id"
@@ -308,6 +324,28 @@
     "game_notify_state": [
       [
         "game_id"
+      ]
+    ],
+    "game_review_comments": [
+      [
+        "id"
+      ]
+    ],
+    "game_review_likes": [
+      [
+        "review_id",
+        "user_id"
+      ]
+    ],
+    "game_review_rate_limits": [
+      [
+        "actor_id",
+        "action"
+      ]
+    ],
+    "game_reviews": [
+      [
+        "id"
       ]
     ],
     "game_start_delivery_ledger": [
@@ -413,6 +451,14 @@
         "environment"
       ]
     ],
+    "live_activity_device_recovery": [
+      [
+        "game_id",
+        "device_key",
+        "environment",
+        "channel_id"
+      ]
+    ],
     "live_activity_game_push_state": [
       [
         "game_id"
@@ -432,6 +478,27 @@
       [
         "user_id",
         "game_id"
+      ]
+    ],
+    "moderation_device_accounts": [
+      [
+        "device_hash",
+        "user_id"
+      ]
+    ],
+    "moderation_device_config": [
+      [
+        "singleton"
+      ]
+    ],
+    "moderation_device_sessions": [
+      [
+        "session_id"
+      ]
+    ],
+    "moderation_devices": [
+      [
+        "device_hash"
       ]
     ],
     "news_clipping_sends": [
@@ -560,48 +627,6 @@
       [
         "quota_date"
       ]
-    ],
-    "content_views": [
-      [
-        "content_type",
-        "content_id"
-      ]
-    ],
-    "game_reviews": [
-      [
-        "id"
-      ]
-    ],
-    "game_review_comments": [
-      [
-        "id"
-      ]
-    ],
-    "game_review_likes": [
-      [
-        "review_id",
-        "user_id"
-      ]
-    ],
-    "game_review_rate_limits": [
-      [
-        "actor_id",
-        "action"
-      ]
-    ],
-    "live_activity_device_recovery": [
-      [
-        "game_id",
-        "device_key",
-        "environment",
-        "channel_id"
-      ]
-    ],
-    "game_delivery_snapshots": [
-      [
-        "game_id",
-        "channel"
-      ]
     ]
   },
   "keysetHelpers": {
@@ -621,6 +646,7 @@
   "boundedRpcAllowlist": {
     "admin_telemetry_retention_run": "returns one retention execution summary object",
     "admin_venue_story_daily": "one aggregated row per KST day (slow-growing daily rollup), same pattern as admin_content_daily",
+    "archive_game_delivery_snapshot": "Single canonical game, four fixed channels maximum; returns one boolean",
     "cast_poll_vote": "casts/replaces one user's poll ballot and returns void",
     "claim_api_fallback_alert": "inserts one fallback event, atomically claims one alert lease, returns one boolean should_send",
     "claim_baseball_genius_motion": "atomically claims one message's mascot motion under a per-user advisory lock (message_id idempotent) and returns exactly one row",
@@ -634,13 +660,22 @@
     "delete_own_chat_message": "deletes one message",
     "drain_api_fallback_alerts": "returns at most p_max_batch due alert outboxes to re-send (bounded batch)",
     "finish_admin_broadcast_recipient": "state transition for one recipient",
+    "gr_feed": "one JSON object: at most 25 page rows, two team BEST rows, one own/parent row and scalar counts/cursor; service-only and keyset paginated",
+    "gr_feed_ranked": "one JSON object: 25 ranked page rows, two BEST rows, one own row; service-only composite likes/created_at/id keyset",
+    "gr_moderate": "void result for one operator-authorized review/comment visibility update",
+    "gr_mutate": "one JSON result for one actor/game mutation; writes serialize actor and parent and return one id/ok status",
+    "gr_report": "void result for one verified reporter and one review/comment target",
     "increment_content_view": "increments one content counter",
     "increment_post_view": "increments one post counter",
     "leaderboard_invite_rollup_refresh": "full snapshot recompute of the invite leaderboard rollup (advisory-locked, idempotent), returns text",
     "leaderboard_writing_rollup_refresh": "full snapshot recompute of the writing leaderboard rollup, returns void",
+    "live_activity_recovery_step": "one JSONB object; at most 10 exact-device challenges, or one locked device/game/environment/channel-generation transition",
     "log_urgent_notice_error": "writes one delivery error",
     "lookup_auth_user_id_by_email": "returns at most one auth.users UUID for one normalized email",
+    "moderation_bind_device": "binds one verified session and returns one nullable boolean, never a row collection",
+    "moderation_session_allowed": "checks one user/session and returns one nullable boolean, never a row collection",
     "nack_api_fallback_alert": "reschedules one alert attempt backoff by token owner, returns void/boolean",
+    "publish_game_delivery_snapshot": "Atomic single snapshot upsert returning one boolean; no rowset",
     "publish_relay_frame": "atomic publish of one relay frame — returns one jsonb {result,id} object, no rows",
     "record_baseball_genius_news_coverage": "upserts at most one coverage row per team x clip_date (10 teams) and returns a single integer count",
     "record_venue_story_view": "records one dedupe view mark and bumps one daily counter, returns void",
@@ -654,14 +689,6 @@
     "upsert_baseball_genius_news_articles": "upserts a jsonb batch (hard-capped at 500 rows inside the function) and returns exactly one summary row",
     "upsert_naver_identity": "upserts one authenticated identity",
     "upsert_news_clipping_digest": "insert-once digest for one (clip_date, team_id) pair and returns exactly one bigint id",
-    "venue_stats_season_team_aggregates": "returns one jsonb aggregate (per-team season totals + per-game ledger verification flags for one season, ~1.5k bounded entries)",
-    "gr_feed_ranked": "one JSON object: 25 ranked page rows, two BEST rows, one own row; service-only composite likes/created_at/id keyset",
-    "gr_feed": "one JSON object: at most 25 page rows, two team BEST rows, one own/parent row and scalar counts/cursor; service-only and keyset paginated",
-    "gr_mutate": "one JSON result for one actor/game mutation; writes serialize actor and parent and return one id/ok status",
-    "gr_report": "void result for one verified reporter and one review/comment target",
-    "gr_moderate": "void result for one operator-authorized review/comment visibility update",
-    "live_activity_recovery_step": "one JSONB object; at most 10 exact-device challenges, or one locked device/game/environment/channel-generation transition",
-    "publish_game_delivery_snapshot": "Atomic single snapshot upsert returning one boolean; no rowset",
-    "archive_game_delivery_snapshot": "Single canonical game, four fixed channels maximum; returns one boolean"
+    "venue_stats_season_team_aggregates": "returns one jsonb aggregate (per-team season totals + per-game ledger verification flags for one season, ~1.5k bounded entries)"
   }
 }

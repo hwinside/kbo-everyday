@@ -1,5 +1,7 @@
 "use client";
 
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Heart, MessageCircle, X, ArrowLeft, Flag, Pencil, Trash2, RefreshCw } from "lucide-react";
@@ -60,7 +62,7 @@ export default function GameReviewSection({ gameId }: { gameId: string }) {
   }, [tokenReader]);
   const request = useCallback(async (path: string, body?: unknown) => {
     const token = await tokenReader.read();
-    const res = await fetch(path, { method: body ? "POST" : "GET", cache: "no-store",
+    const res = await deviceAwareFetch(path, { method: body ? "POST" : "GET", cache: "no-store",
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}) });
     if (res.status === 401) tokenReader.update(null);

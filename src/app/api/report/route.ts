@@ -1,3 +1,4 @@
+import { deviceWriteGuard } from "@/lib/moderation/device-session-server";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin as supabase } from "@/lib/supabase/admin";
 import { supabaseErrorResponse } from "@/lib/supabase/error";
@@ -30,6 +31,9 @@ export async function POST(req: NextRequest) {
   if (!verified) {
     return NextResponse.json({ error: "인증이 필요합니다" }, { status: 401 });
   }
+  const deviceDenial = await deviceWriteGuard(verified.user.id, verified.token);
+  if (deviceDenial) return deviceDenial;
+
 
   const input = await req.json().catch(() => null);
   if (!input || typeof input !== "object") return NextResponse.json({ error: "필수 값 누락" }, { status: 400 });

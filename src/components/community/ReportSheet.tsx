@@ -1,5 +1,7 @@
 "use client";
 
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
+
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -65,7 +67,7 @@ export default function ReportSheet({ isOpen, onClose, targetType, targetId, onR
       return;
     }
 
-    const res = await fetch("/api/report", {
+    const res = await deviceAwareFetch("/api/report", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

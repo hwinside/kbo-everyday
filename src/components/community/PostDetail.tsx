@@ -1,5 +1,7 @@
 "use client";
 
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
+
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -293,7 +295,7 @@ export default function PostDetail({ postId }: PostDetailProps) {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.access_token) {
-          await fetch("/api/report", {
+          await deviceAwareFetch("/api/report", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
             body: JSON.stringify({ targetType: ctx.type, targetId: ctx.id, reason: "block", detail: "사용자 차단에 따른 자동 신고" }),

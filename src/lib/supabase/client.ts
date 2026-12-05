@@ -1,5 +1,6 @@
 "use client";
 
+import { withDeviceEnrollment } from "@/lib/moderation/device-session-client";
 import { createBrowserClient } from "@supabase/ssr";
 import { authSessionDiagnostics } from "@/lib/auth/session-diagnostics";
 import { createAuthRefreshGuard } from "@/lib/auth/refresh-guard";
@@ -11,7 +12,7 @@ export const supabase = createBrowserClient(supabaseUrl, supabaseAnonKey, {
   global: {
     fetch: createAuthRefreshGuard(
       supabaseUrl,
-      authSessionDiagnostics.observeFetch(supabaseUrl, (...args) => globalThis.fetch(...args)),
+      withDeviceEnrollment(authSessionDiagnostics.observeFetch(supabaseUrl, (...args) => globalThis.fetch(...args)), supabaseUrl),
       "browser",
     ).fetch,
   },

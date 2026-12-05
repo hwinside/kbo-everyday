@@ -1,6 +1,8 @@
+import { cookies } from "next/headers";
+import { deviceWriteGuard } from "@/lib/moderation/device-session-server";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { verifyAccessToken, getVerifiedUserIdFromCookies } from "@/lib/auth/verified-user";
+import { verifyAccessToken, extractAccessTokenFromCookies } from "@/lib/auth/verified-user";
 import { normalizeNickname, validateNickname } from "@/lib/validation/nickname";
 
 export async function POST(request: NextRequest) {
@@ -19,6 +21,7 @@ export async function POST(request: NextRequest) {
 
     // 1. 세션에서 유저 확인 (쿠키 또는 Authorization 헤더)
     let userId: string | null = null;
+    let verifiedToken = "";
 
     // Authorization 헤더로 먼저 시도 (dead-token 가드 경유)
     const authHeader = request.headers.get("authorization");
@@ -26,16 +29,25 @@ export async function POST(request: NextRequest) {
       const token = authHeader.slice(7);
       const user = await verifyAccessToken(token);
       userId = user?.id ?? null;
+      if (userId) verifiedToken = token;
     }
 
     // 쿠키로 fallback (동일 가드 경유 — 무효 토큰 재호출 구멍 차단)
     if (!userId) {
-      userId = await getVerifiedUserIdFromCookies();
+      const token = extractAccessTokenFromCookies((await cookies()).getAll());
+      if (token) {
+        const user = await verifyAccessToken(token);
+        userId = user?.id ?? null;
+        if (userId) verifiedToken = token;
+      }
     }
 
     if (!userId) {
       return NextResponse.json({ error: "로그인이 필요합니다" }, { status: 401 });
     }
+
+    const deviceDenial = await deviceWriteGuard(userId, verifiedToken);
+    if (deviceDenial) return deviceDenial;
 
     const admin = getSupabaseAdmin();
 

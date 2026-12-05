@@ -1,3 +1,4 @@
+import { deviceWriteGuard } from "@/lib/moderation/device-session-server";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getVerifiedUserFromRequest } from "@/lib/auth/verified-user";
@@ -97,6 +98,9 @@ export async function PATCH(
   if (!verified) {
     return NextResponse.json({ error: "로그인이 필요합니다" }, { status: 401 });
   }
+  const deviceDenial = await deviceWriteGuard(verified.user.id, verified.token);
+  if (deviceDenial) return deviceDenial;
+
 
   let body: { title?: unknown; content?: unknown };
   try {

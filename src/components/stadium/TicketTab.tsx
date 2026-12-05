@@ -1,5 +1,7 @@
 "use client";
 
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
+
 import { useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -57,7 +59,7 @@ function TicketCard({ ticket, currentUserId, onStatusChange }: { ticket: TicketT
       return;
     }
     try {
-      const res = await fetch("/api/report", {
+      const res = await deviceAwareFetch("/api/report", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({ targetType: "ticket", targetId: ticket.id, reason: "웃돈 거래" }),

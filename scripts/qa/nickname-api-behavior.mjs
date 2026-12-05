@@ -149,7 +149,12 @@ export class NextRequest extends Request {}
 
 writeFileSync(resolve(GEN, "verified-user.js"), `
 export const getVerifiedUserFromRequest = async () => ({ user: { id: "existing-user" } });
-export const verifyAccessToken = async () => ({ id: "existing-user" });
+export const authState = { cookieToken: null, verifiedTokens: [] };
+export const verifyAccessToken = async (token) => {
+  authState.verifiedTokens.push(token);
+  return token === "qa" ? { id: "existing-user" } : null;
+};
+export const extractAccessTokenFromCookies = () => authState.cookieToken;
 export const getVerifiedUserIdFromCookies = async () => "existing-user";`);
 writeFileSync(resolve(GEN, "headers.js"), `
 export const cookies = async () => ({ getAll: () => [] });`);
@@ -161,6 +166,7 @@ export { POST as setupPost } from "./setup-route";
 export { GET as checkGet } from "./check-route";
 export { POST as mePost } from "./me-route";
 export { state, resetState } from "./supabase-stub.js";
+export { authState } from "./verified-user.js";
 `);
 
 await build({
@@ -230,6 +236,34 @@ console.log("\n[가입 API /api/setup]");
   check("1자 가입 거부", res.status === 400, `status=${res.status}`);
   check("1자 가입은 write 이전에 차단", mod.state.writes.length === 0);
 }
+
+/* Cookie fallback must verify the extracted token before any write. */
+for (const cookieToken of ["qa", "invalid-cookie", null]) {
+  mod.resetState();
+  mod.authState.cookieToken = cookieToken;
+  mod.authState.verifiedTokens = [];
+  const request = jsonRequest("http://qa.invalid/api/setup", { nickname: OK_8, team_id: 1 });
+  request.headers.delete("authorization");
+  const res = await mod.setupPost(request);
+  if (cookieToken === "qa") {
+    check("valid cookie permits setup", res.status === 200 && mod.state.writes.length > 0);
+  } else {
+    check("invalid/missing cookie rejects setup", res.status === 401, `status=${res.status}`);
+    check("invalid/missing cookie never writes", mod.state.writes.length === 0);
+  }
+  check("cookie token passes through verifier", JSON.stringify(mod.authState.verifiedTokens) === JSON.stringify(cookieToken ? [cookieToken] : []));
+}
+mod.authState.cookieToken = "invalid-cookie";
+mod.authState.verifiedTokens = [];
+mod.resetState();
+{
+  const request = jsonRequest("http://qa.invalid/api/setup", { nickname: OK_8, team_id: 1 });
+  request.headers.set("authorization", "Bearer invalid-header");
+  const res = await mod.setupPost(request);
+  check("invalid bearer and cookie reject without writes", res.status === 401 && mod.state.writes.length === 0);
+  check("both invalid credentials verified", JSON.stringify(mod.authState.verifiedTokens) === JSON.stringify(["invalid-header", "invalid-cookie"]));
+}
+mod.authState.cookieToken = null;
 
 /* --- 2) 가용성 체크 API --- */
 console.log("\n[가용성 체크 /api/check-nickname]");

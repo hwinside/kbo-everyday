@@ -1,5 +1,7 @@
 "use client";
 
+import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
+
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/supabase/AuthContext";
@@ -75,7 +77,7 @@ export default function ProfileSetupModal({ isOpen }: Props) {
         // Promise.race 안전망 — 일부 네이티브 WebView에서 AbortController가 fetch를 못 끊어도
         // 15초 후 reject되어 loading이 반드시 해제됨(무한 스피너 불가능).
         res = await Promise.race([
-          fetch("/api/setup", {
+          deviceAwareFetch("/api/setup", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             credentials: "include",
