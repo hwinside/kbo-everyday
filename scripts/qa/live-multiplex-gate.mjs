@@ -78,13 +78,13 @@ function stripComments(src) {
 // 계약: 핀 집합은 CHAT_BASE_DIFF_PATHS 와 정확히 같아야 한다(set equality — 부분 핀은 fail-open이라 금지,
 // 게이트 시작 시점에 항상 검사하므로 핀 누락/윴여는 fallback 경로와 무관하게 즉시 RED).
 const CHAT_TRANSPORT_SHA256 = {
-  "src/lib/supabase/useChat.ts": "1a3253dfb9bb01c94ddd820673661c2f6ac226c97e9887932904c0a24b388548",
+  "src/lib/supabase/useChat.ts": "95b12d23ff08577b384a023b53b11510fa15bf3fa6b3f829367069988e4b4a0e",
   "src/components/game/GameChat.tsx": "52fbbe270ad611fb2a74421c43e4434f74eccec68367558aae4f256e1a63d9ad",
   "src/components/game/LiveChat.tsx": "7bd019886e682c9d930729b25ee99dec780109ec4f1a85fb21d8217a9496548c",
   "src/app/api/admin/today-detail/route.ts": "cf11f6a0a202e022a2e43156dfaee19f079b27d434b84014f7cfd15a5517090d",
   "src/app/api/admin/supabase-usage/route.ts": "4db90091a59b99da9dc3d1e0937359a4ab1da4f752addf41756ef4c07e0decb5",
   "src/app/api/admin/content/route.ts": "1f1c05f769d73e2be625ac4b3c84070dbb9dc86b6ecdd84594dd2a4205d94451",
-  "src/app/api/admin/reports/route.ts": "2f8023871d42d8fdd424e299d6746eb97d5dc93fd4c337df30cc96f91684bfa6",
+  "src/app/api/admin/reports/route.ts": "f1715d3694356648f00f5c1c270f88c94fd6a891d367b519ebd098d6086b648e",
   "src/app/api/contextual-stats/route.ts": "702ecef644a73174c3a194311817fbeb40b13226085750e5b253663f0d731d0d",
   "src/app/api/report/route.ts": "8c3b7f6e24c0298126f53cae5b740a680adc7550aee9dd532e739e7f63af5c30",
   "src/app/api/slack/gif-collector/route.ts": "155483260ced25cacfa3132a6c4305fc0a86f6eafd5b2aae722f2523d8a0e9d4",

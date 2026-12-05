@@ -70,13 +70,19 @@ export async function GET(req: NextRequest) {
   if (commentResult.error) return supabaseErrorResponse(commentResult.error);
   const reviewMap = new Map((reviewResult.data ?? []).map(r => [r.id, r]));
   const commentMap = new Map((commentResult.data ?? []).map(r => [r.id, r]));
+  let moderationAvailable = true;
   const moderationMap = new Map();
   try {
+    if (!rows.some(row => MODERATION_TYPES.some(type => type === row.target_type))) {
+      const { error } = await supabase.from("content_moderation_state").select("target_id").limit(1);
+      if (error) throw new Error(["PGRST205", "42P01"].includes(error.code) ? "moderation_schema_missing" : "moderation_lookup_failed");
+    }
     const groups = await Promise.all(MODERATION_TYPES.map(type => loadModerationTargets(type,
       [...new Set(rows.filter(row => row.target_type === type).map(row => row.target_id))])));
     for (const targets of groups) for (const target of targets) moderationMap.set(`${target.target_type}:${target.id}`, target);
-  } catch {
-    return NextResponse.json({ error: "운영 처리 상태 조회에 실패했습니다." }, { status: 503 });
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "moderation_schema_missing") return NextResponse.json({ error: "운영 처리 상태 조회에 실패했습니다." }, { status: 503 });
+    moderationAvailable = false;
   }
   const enriched = rows.map((r) => {
     const t = r.target_type === "ticket" ? ticketMap.get(r.target_id) ?? null : null;
@@ -89,5 +95,5 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({ data: enriched }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ data: enriched, moderationAvailable }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -44,6 +44,7 @@ BEGIN
      OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 1 AND 500 THEN
     RAISE EXCEPTION 'invalid_input' USING ERRCODE='22023';
   END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('report_blind:' || p_type || ':' || p_id::text));
   v_table := CASE p_type WHEN 'post' THEN 'posts' WHEN 'comment' THEN 'comments' ELSE 'chat_messages' END;
   EXECUTE format('SELECT to_jsonb(t) FROM public.%I t WHERE id=$1 FOR UPDATE',v_table) INTO v_row USING p_id;
   IF v_row IS NULL THEN RAISE EXCEPTION 'not_found' USING ERRCODE='P0002'; END IF;
@@ -113,4 +114,76 @@ END;
 $$;
 CREATE TRIGGER posts_guard_hidden BEFORE UPDATE OF is_hidden ON public.posts FOR EACH ROW EXECUTE FUNCTION public.guard_content_hidden_update();
 CREATE TRIGGER comments_guard_hidden BEFORE UPDATE OF is_hidden ON public.comments FOR EACH ROW EXECUTE FUNCTION public.guard_content_hidden_update();
+-- 운영자가 복구한 대상은 다시 자동 숨김하지 않는다. 신고 접수와 수동 재검토는 유지.
+CREATE OR REPLACE FUNCTION auto_blind_on_report()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_count   INT;
+  v_author  UUID;
+  v_blinded BOOLEAN := false;
+  -- 시스템(크보팬 운영팀) 계정 — chat_messages.deleted_by(→profiles) 귀속용 안정 상수
+  c_system  UUID := '7b58d68e-e212-40aa-a96d-5018cb82cc81';
+BEGIN
+  -- ① 동일 대상에 대한 동시 신고 트리거를 직렬화한다(race-free count).
+  --    advisory xact lock 은 커밋 시 자동 해제 → 뒤 트랜잭션이 앞 트랜잭션의 "커밋된"
+  --    신고까지 정확히 세게 된다. lock 없으면 동시 3건이 서로를 못 봐서 임계값을 놓친다.
+  PERFORM pg_advisory_xact_lock(
+    hashtext('report_blind:' || NEW.target_type || ':' || NEW.target_id::text)
+  );
+
+  -- ③ "서로 다른 직접 신고자 수"만 센다. 차단 시 자동 생성되는 신고(reason='block')는
+  --    오제재 방지를 위해 제외. reports UNIQUE(reporter_id,target_type,target_id) 이므로
+  --    행 수 = 서로 다른 신고자 수.
+  SELECT count(*) INTO v_count
+    FROM reports
+   WHERE target_type = NEW.target_type
+     AND target_id   = NEW.target_id
+     AND reason <> 'block'
+     AND NOT EXISTS (SELECT 1 FROM public.content_moderation_state s WHERE s.target_type=NEW.target_type AND s.target_id=NEW.target_id AND NOT s.hidden);
+
+  IF NEW.target_type = 'post' THEN
+    -- report_count 는 표시용 누적 카운터(기존 유지). 숨김 판정은 직접 신고자 수 기준.
+    UPDATE posts SET report_count = report_count + 1 WHERE id = NEW.target_id;
+    IF v_count >= 3 THEN
+      UPDATE posts SET is_hidden = true
+        WHERE id = NEW.target_id AND is_hidden = false
+        RETURNING author_id INTO v_author;
+      IF FOUND THEN v_blinded := true; END IF;
+    END IF;
+
+  ELSIF NEW.target_type = 'comment' THEN
+    UPDATE comments SET report_count = report_count + 1 WHERE id = NEW.target_id;
+    IF v_count >= 3 THEN
+      UPDATE comments SET is_hidden = true
+        WHERE id = NEW.target_id AND is_hidden = false
+        RETURNING author_id INTO v_author;
+      IF FOUND THEN v_blinded := true; END IF;
+    END IF;
+
+  ELSIF NEW.target_type = 'chat' THEN
+    IF v_count >= 3 THEN
+      UPDATE chat_messages
+         SET content    = '삭제된 메시지입니다',
+             deleted_at = now(),
+             deleted_by = c_system
+       WHERE id = NEW.target_id AND deleted_at IS NULL
+       RETURNING user_id INTO v_author;
+      IF FOUND THEN v_blinded := true; END IF;
+    END IF;
+  END IF;
+
+  -- 전환 성공 시에만 outbox 적재(멱등: 대상당 1건). 같은 트랜잭션이라 블라인드와 원자적.
+  IF v_blinded THEN
+    INSERT INTO report_blind_notices (target_type, target_id, author_id)
+    VALUES (NEW.target_type, NEW.target_id, v_author)
+    ON CONFLICT (target_type, target_id) DO NOTHING;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
 COMMIT;

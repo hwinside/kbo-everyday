@@ -37,6 +37,7 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 export default function AdminReportsPage() {
+  const [moderationAvailable, setModerationAvailable] = useState(false);
   const [items, setItems] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<string>("all");
@@ -73,7 +74,7 @@ export default function AdminReportsPage() {
         });
         if (!res.ok) throw new Error("fetch failed");
         const json = await res.json();
-        if (!cancelled) setItems(json.data as ReportRow[]);
+        if (!cancelled) { setItems(json.data as ReportRow[]); setModerationAvailable(json.moderationAvailable === true); }
       } catch {
         if (!cancelled) { setItems([]); setLoadError("신고 목록을 불러오지 못했습니다. 새로고침해 주세요."); }
       } finally {
@@ -126,7 +127,7 @@ export default function AdminReportsPage() {
           </select>
         </div>
 
-        <DirectContentModeration onChanged={updateTarget} />
+        {moderationAvailable ? <DirectContentModeration onChanged={updateTarget} /> : !loading && <p>운영자 숨김·복구를 현재 사용할 수 없습니다.</p>}
         {loadError && <p role="alert" className="mb-3 text-red-400">{loadError}</p>}
         {!loadError && filtered.length === 0 ? (
           <div className="py-16 text-center text-[#8E8E93]">신고 없음</div>

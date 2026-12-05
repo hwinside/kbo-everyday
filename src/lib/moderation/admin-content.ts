@@ -33,7 +33,7 @@ export async function loadModerationTargets(type: ModerationType, ids: number[])
     admin.from("content_moderation_state").select("target_id,hidden,reason,updated_at").eq("target_type", type).in("target_id", ids),
     type === "chat" ? admin.from("moderated_chat_originals").select("message_id,content,hidden_at").in("message_id", ids) : Promise.resolve({ data: [], error: null }),
   ]);
-  for (const result of [targets, states, originals]) if (result.error) throw new Error("moderation_lookup_failed");
+  for (const result of [targets, states, originals]) if (result.error) throw new Error(["PGRST205", "42P01"].includes(result.error.code) ? "moderation_schema_missing" : "moderation_lookup_failed");
   const stateMap = new Map((states.data ?? []).map(row => [row.target_id, row]));
   const originalMap = new Map((originals.data ?? []).map(row => [row.message_id, row]));
   return (targets.data as unknown as Array<Record<string, unknown>> ?? []).map(row => {
