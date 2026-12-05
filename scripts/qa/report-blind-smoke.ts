@@ -33,7 +33,9 @@ check("unknown → 게시물 폴백", blindTargetLabel("weird") === "게시물")
 // 안내 문안: 대상 라벨 치환 + 핵심 문구 포함
 const chatNotice = buildBlindNotice(blindTargetLabel("chat"), 123);
 check("문안에 운영팀 서두", chatNotice.includes("크보팬 운영팀"));
-check("임시 숨김 안내", chatNotice.includes("임시로 숨겨졌습니다"));
+check("채팅 삭제 안내", chatNotice.includes("채팅 메시지가 삭제되었습니다"));
+check("채팅 복구 불가 안내", chatNotice.includes("복구되지 않습니다"));
+check("채팅 복구 약속 금지", !chatNotice.includes("다시 보이도록") && !chatNotice.includes("임시로"));
 check("대상 번호", chatNotice.includes("채팅 메시지 #123"));
 check("위반 미확정", chatNotice.includes("위반이 확정되는 것은 아닙니다"));
 check("제재 예고 제거", !chatNotice.includes("반복될 경우"));
@@ -46,6 +48,13 @@ check("post 문안엔 '채팅 메시지' 미포함", !postNotice.includes("채�
 
 const commentNotice = buildBlindNotice(blindTargetLabel("comment"));
 check("comment 문안에 '댓글' 라벨", commentNotice.includes("댓글"));
+
+for (const notice of [chatNotice, postNotice, commentNotice]) {
+  check("이의제기 답장 안내", notice.includes("이 쪽지에 답장해 주세요"));
+}
+for (const notice of [postNotice, commentNotice]) {
+  check("글·댓글 임시 숨김 및 복구 안내", notice.includes("임시로 숨겨졌습니다") && notice.includes("다시 보이도록"));
+}
 
 // 문안 안정성: 빈 값/줄바꿈 구조
 check("문안은 5줄 구조", chatNotice.split("\n").length === 5);
