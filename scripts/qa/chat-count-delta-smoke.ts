@@ -108,6 +108,15 @@ function freshTracker(baselineMaxId: number): ChatCountTracker {
   check("out-of-window delete is reconcile's job (no local change)", d, { total: 0, home: 0, away: 0 });
 }
 
+// 운영자 복구는 +1, 재관찰은 중복 증가하지 않는다.
+{
+  const t = freshTracker(100);
+  trackCountDeltas(t, [{ id: 50, team_id: HOME, deleted_at: "2026-12-05" }], HOME, AWAY);
+  check("restore hidden message", trackCountDeltas(t, [{ id: 50, team_id: HOME, deleted_at: null }], HOME, AWAY), { total: 1, home: 1, away: 0 });
+  check("restore duplicate event", trackCountDeltas(t, [{ id: 50, team_id: HOME, deleted_at: null }], HOME, AWAY), { total: 0, home: 0, away: 0 });
+  check("hide again", trackCountDeltas(t, [{ id: 50, team_id: HOME, deleted_at: "2026-12-06" }], HOME, AWAY), { total: -1, home: -1, away: 0 });
+}
+
 if (failed > 0) {
   console.error(`\n${failed} check(s) FAILED`);
   process.exit(1);

@@ -75,9 +75,9 @@ export function trackCountDeltas(
     const prev = tracker.known.get(m.id);
     const deleted = !!m.deleted_at;
     if (prev) {
-      if (!prev.deleted && deleted) {
-        prev.deleted = true;
-        bump(prev.teamId, -1);
+      if (prev.deleted !== deleted) {
+        prev.deleted = deleted;
+        bump(prev.teamId, deleted ? -1 : 1);
       }
     } else {
       tracker.known.set(m.id, { deleted, teamId: m.team_id });
@@ -509,7 +509,7 @@ export function useChat(roomId: string) {
         // 로컬 -1 불가(팀 분류 정보도 payload에 없음). reconcile 트리거로
         // 총계·팀계 재동기화 — 삭제는 최신 id를 바꾸지 않아 이 트리거 없이는
         // 조용한/종료된 방에서 카운트가 영구 stale된다.
-        if (updated.deleted_at) setCountReconcileKey((k) => k + 1);
+        setCountReconcileKey((k) => k + 1); // 숨김 해제도 서버 집계 갱신
         return;
       }
       setMessages((prev) =>

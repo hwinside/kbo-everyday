@@ -1,6 +1,9 @@
 {
   "version": 2,
   "growingTables": [
+    "content_moderation_log",
+    "content_moderation_state",
+    "moderated_chat_originals",
     "admin_anomaly_logs",
     "admin_app_devices",
     "admin_app_version_devices",
