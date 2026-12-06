@@ -191,9 +191,9 @@ function MiniStatChart({ title, values, fmt, higherIsBetter, accent, rank }: {
   const current = values.length ? values[values.length - 1] : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-[10px] bg-bg-secondary/60 px-2.5 py-2">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[10.5px] text-text-tertiary">{title}</span>
-        {current != null && <span className="text-[12px] font-bold text-text-primary">{fmt(current)}{rank ? ` (${rank}위)` : ""}</span>}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+        <span className="whitespace-nowrap text-[10.5px] leading-[14px] text-text-tertiary">{title}</span>
+        {current != null && <span className="whitespace-nowrap text-[12px] leading-[16px] font-bold text-text-primary">{fmt(current)}{rank ? ` (${rank}위)` : ""}</span>}
       </div>
       {line ? (
         <svg width="100%" height="34" viewBox="0 0 140 38" preserveAspectRatio="none" aria-hidden className="mt-1 min-h-0 flex-1">
