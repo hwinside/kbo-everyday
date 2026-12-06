@@ -1,27 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { numericTokensSubsetOf, validateRagResponse } from '../src/lib/baseball-qa/rag/retrieve';
+import { answerQuestion, type QaDeps } from '../src/lib/baseball-qa/pipeline';
+import { validateRagResponse } from '../src/lib/baseball-qa/rag/retrieve';
 
-const question = '6-4-3이 뭐야?';
-const candidate = '유격수가 2루로 송구하고 이어 1루로 송구하는 병살입니다.';
-const check = (answer: string, q = question) => validateRagResponse(JSON.stringify({status:'GENERAL', answer}), {generalFallback:{question:q}});
+function harness() {
+  const calls: string[] = [];
+  const model = async () => { calls.push('model'); return {text: '', inputTokens: 0, outputTokens: 0}; };
+  const deps: QaDeps = { reserveDaily: async () => ({allowed: true, remaining: 5}), log: async () => {},
+    loadGlossary: async () => [], loadPlayers: async () => [], getCache: async () => null, setCache: async () => {},
+    searchOfficialRag: async () => { calls.push('search'); return []; }, callLlm: model, callOfficialRagLlm: model };
+  return { calls, ask: (q: string) => answerQuestion('fixture', q, deps) };
+}
 
-test('a rejected base destination can yield a reviewed definition, never the discarded text', () => {
-  assert.equal(numericTokensSubsetOf(candidate, question), false);
-  const value = check(candidate);
-  assert.equal(value.kind, 'general');
-  if (value.kind === 'general') {
-    assert.match(value.answer, /유격수.*이루수.*일루수/);
-    assert.doesNotMatch(value.answer, /\d/);
-    assert.notEqual(value.answer, candidate);
+test('standalone notation resolves in fielding order without search or generation', async () => {
+  const h = harness();
+  for (const [q, order] of [
+    ['6-4-3이 뭐야?', '유격수 → 2루수 → 1루수'], ['야구에서 6-4-3 병살타가 뭐야?', '유격수 → 2루수 → 1루수'],
+    ['6-4-3 병살타가 뭔데?', '유격수 → 2루수 → 1루수'], ['6-4-3 병살타 알려줘', '유격수 → 2루수 → 1루수'],
+    ['4 - 6 - 3 은 무슨 뜻이야?', '2루수 → 유격수 → 1루수'], ['5-4-3 병살 뜻', '3루수 → 2루수 → 1루수'],
+    ['3-6-3이란?', '1루수 → 유격수 → 1루수'], ['1-6-3 뜻 알려 줘', '투수 → 유격수 → 1루수'],
+    ['7-2-9는 뭐야?', '좌익수 → 포수 → 우익수'], ['8-5-2 뜻', '중견수 → 3루수 → 포수'],
+  ]) {
+    const first = await h.ask(q);
+    assert.ok(first.answer.includes(order), `expected ${order}`);
+    if (q.includes('병살')) assert.match(first.answer, /두.*아웃|아웃.*두/);
+    else assert.doesNotMatch(first.answer, /병살/);
+    assert.equal((await h.ask(q)).answer, first.answer);
+  }
+  assert.deepEqual(h.calls, []);
+});
+
+test('scores, stats, dates, quantities, malformed, negative and compound questions do not shortcut', async () => {
+  const h = harness();
+  for (const q of ['6-4-3 스코어 뭐야?', '2026-4-3 뜻', '김선수 6-4-3 기록 알려줘', '6-4-3 몇 번?', '6-4-3 뜻 말고', '6-4-3이 뭐야? 최다는?', '6-4 뜻', '0-4-3 뜻', '6--4-3 뜻', '6-4-3-2 뜻', '6-4-3 병살이 아니야?', '6-4-3 뜻 2개 알려줘']) {
+    assert.notEqual((await h.ask(q)).source, 'dictionary', q);
   }
 });
 
-test('unrelated numbers and non-definition questions remain blocked', () => {
-  for (const extra of [' 홈런 12개입니다.', ' 승률은 0.512입니다.', ' 2026년 기록입니다.', ' 2회입니다.', ' 12루로 갔습니다.', ' -2루로 갔습니다.']) {
-    assert.equal(check(candidate + extra).kind, 'insufficient');
-  }
-  for (const q of ['어제 6-4-3 몇 번 나왔어?', '6-4-3이 뭐야? 최다 기록은?', '병살이 뭐야?']) {
-    assert.equal(check(candidate,q).kind, 'insufficient');
+test('model numbers still fail closed even on a notation question', () => {
+  for (const answer of ['유격수가 2루로 송구합니다.', '2루로 던져 12개를 기록했습니다.']) {
+    assert.equal(validateRagResponse(JSON.stringify({status:'GENERAL', answer}), {generalFallback:{question:'6-4-3이 뭐야?'}}).kind, 'insufficient');
   }
 });

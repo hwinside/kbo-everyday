@@ -1943,17 +1943,6 @@ export function validateRagResponse(
     }
     // 질문 밖 숫자 금지 — 근거 없는 일반 지식 답변이므로 숫자는 유저가 직접 준 것만 되받는다.
     if (!numericTokensSubsetOf(generalAnswer, options.generalFallback.question)) {
-      // Never serve the rejected model text. For a standalone scoring-notation
-      // definition only, use a fixed explanation if base destinations alone
-      // account for the rejection. Do not license their digits as quantities.
-      const { question, previous } = options.generalFallback;
-      if (!previous && /^6-4-3(?:\s*병살)?(?:이|은|는|란)?\s*(?:뭐야|뭔가요|무엇인가요|뜻|뜻이야|뜻인가요)[?？.!]?$/u.test(question.trim())) {
-        const withoutDestinations = generalAnswer.replace(/(?<![\p{L}\p{N}_.+\-])[12]루(?:에서|에|로)(?![\p{L}\p{N}_])/gu, "베이스");
-        const definition = '유격수에서 이루수, 일루수 순으로 공이 이어졌다는 수비 기록 표기입니다. 병살 상황이라면 이 과정에서 아웃 두 개를 잡았다는 뜻입니다.';
-        if (definition.length <= generalMax && numericTokensSubsetOf(withoutDestinations, question) && numericTokensSubsetOf(definition, question)) {
-          return { kind: 'general', answer: definition, toneCompliant: isBaseballGeniusToneCompliant(definition) };
-        }
-      }
       return {
         kind: "insufficient", reason: "numeric_not_in_question",
         numericCount: numericTokenCount(generalAnswer),

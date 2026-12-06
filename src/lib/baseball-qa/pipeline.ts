@@ -1,3 +1,4 @@
+import { fieldingNotationDefinition } from "./fielding-notation";
 import { scanTemporalRefs } from "./stats/season-record";
 import { BASEBALL_RULES_INTRO, BASEBALL_TERMS_INTRO, BASEBALL_LEAGUE_PROMPT } from "./topic-introduction";
 import { fingerprintEvidence, readEvidenceFingerprints, type EvidenceFingerprint } from "./rag/evidence-fingerprint";
@@ -6145,6 +6146,12 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       ...deps,
       log: (entry) => baseLog({ ...entry, normalizeStatus: "declined" }),
     };
+  }
+
+  const notation = fieldingNotationDefinition(question);
+  if (notation) {
+    await deps.log({ userId, question, questionNorm, matchPath: "dictionary", answer: notation, inputTokens: null, outputTokens: null });
+    return { status: 200, answer: notation, source: "dictionary", remaining };
   }
 
   // ── 질문 1차 LLM 정규화 (2026-08-11 하린아빠 착수 지시) ──────────────────────

@@ -572,7 +572,7 @@
     "qa:genius-period-context": "tsx scripts/qa/genius-period-context-smoke.ts",
     "qa:genius-v2-answer-contract": "tsx scripts/qa/genius-v2-answer-contract.ts",
     "qa:genius-quality-artifacts": "node --test scripts/baseball-qa/quality/artifacts.test.mjs && tsx --test scripts/baseball-qa/quality/mapper.test.ts scripts/baseball-qa/quality/run.test.ts",
-    "qa:genius-v4-contract": "tsx --test tests/genius-v4-quality-contract.test.ts",
+    "qa:genius-v4-contract": "tsx --test tests/genius-v4-quality-contract.test.ts tests/genius-double-play-definition.test.ts",
     "qa:genius-required-rule-corpus": "tsx scripts/qa/genius-required-rule-corpus.ts",
     "qa:player-career": "tsx scripts/qa/player-career-smoke.ts",
     "qa:genius-untrusted-metric": "tsx scripts/qa/genius-untrusted-metric-value-ask.ts",
