@@ -145,7 +145,7 @@ check("질문에 실제로 답한 경로는 unavailable 로 분류되지 않는�
   // `revalidated.answer` = 가드 소유 질문이 `RULE_TERM` 토큰을 받아 **일반 프롬프트로 재질의**한
   // 뒤 `validateLlmResponse` 를 통과한 답변 (2026-08-22 stat_clarify 오발동 수정).
   // `validated.answer` 와 **같은 함수의 같은 반환값**이라 분류도 같다 — 경로만 다르다.
-  const GENERATED = new Set(["hit.answer", "cached", "validated.answer", "mappedEntry.answer", "revalidated.answer"]);
+  const GENERATED = new Set(["hit.answer", "notation", "cached", "validated.answer", "mappedEntry.answer", "revalidated.answer"]);
   // matchPath 가 리터럴이 아닌 호출부(`route`)와 지역 `answer` 를 쓰는 호출부는
   // 등록제로 둔다. 새로 생기면 RED 로 세워 사람이 분류를 명시하게 한다.
   const LOCAL_ANSWER_PATHS = new Map<string, "generated" | "canned">([
