@@ -19,11 +19,12 @@ test('standalone notation resolves in fielding order without search or generatio
     ['6-4-3 병살타가 뭔데?', '유격수 → 2루수 → 1루수'], ['6-4-3 병살타 알려줘', '유격수 → 2루수 → 1루수'],
     ['4 - 6 - 3 은 무슨 뜻이야?', '2루수 → 유격수 → 1루수'], ['5-4-3 병살 뜻', '3루수 → 2루수 → 1루수'],
     ['3-6-3이란?', '1루수 → 유격수 → 1루수'], ['1-6-3 뜻 알려 줘', '투수 → 유격수 → 1루수'],
+    ...['6–4–3', '6-4-3 대체 어떻게 읽어요?', '6-4-3 수비 번호를 풀어서 얘기해 주세요', '더블플레이 6—4—3은 어떤 의미인가요?', '병살 6-4-3 설명 좀 부탁드립니다', '6-4-3 야구에서 뭔 소리임?', '병살타 6-4-3 해석해 주세요'].map(q => [q, '유격수 → 2루수 → 1루수']),
     ['7-2-9는 뭐야?', '좌익수 → 포수 → 우익수'], ['8-5-2 뜻', '중견수 → 3루수 → 포수'],
   ]) {
     const first = await h.ask(q);
     assert.ok(first.answer.includes(order), `expected ${order}`);
-    if (q.includes('병살')) assert.match(first.answer, /두.*아웃|아웃.*두/);
+    if (/병살|더블플레이/.test(q)) assert.match(first.answer, /두.*아웃|아웃.*두/);
     else assert.doesNotMatch(first.answer, /병살/);
     assert.equal((await h.ask(q)).answer, first.answer);
   }
@@ -32,7 +33,7 @@ test('standalone notation resolves in fielding order without search or generatio
 
 test('scores, stats, dates, quantities, malformed, negative and compound questions do not shortcut', async () => {
   const h = harness();
-  for (const q of ['6-4-3 스코어 뭐야?', '2026-4-3 뜻', '김선수 6-4-3 기록 알려줘', '6-4-3 몇 번?', '6-4-3 뜻 말고', '6-4-3이 뭐야? 최다는?', '6-4 뜻', '0-4-3 뜻', '6--4-3 뜻', '6-4-3-2 뜻', '6-4-3 병살이 아니야?', '6-4-3 뜻 2개 알려줘']) {
+  for (const q of ['6-4-3 주식 뜻', '6-4-3 이번 뜻', '6-6-3 뜻', '6-4-4', '6–4–3 어제 나왔나요?', '더블플레이 6-4-3 누가 했죠?', '전술 6-4-3 설명', '6-4-3 말고 4-6-3', '6-4-3 뜻과 확률', '6-4-3 스코어 뭐야?', '2026-4-3 뜻', '김선수 6-4-3 기록 알려줘', '6-4-3 몇 번?', '6-4-3 뜻 말고', '6-4-3이 뭐야? 최다는?', '6-4 뜻', '0-4-3 뜻', '6--4-3 뜻', '6-4-3-2 뜻', '6-4-3 병살이 아니야?', '6-4-3 뜻 2개 알려줘']) {
     assert.notEqual((await h.ask(q)).source, 'dictionary', q);
   }
 });

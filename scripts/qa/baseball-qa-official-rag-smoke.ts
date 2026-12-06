@@ -718,7 +718,7 @@ for (const [answer, expectedSource] of [
         return { text: JSON.stringify({ status: RAG_GENERAL_SENTINEL, answer }), inputTokens: 1, outputTokens: 1 };
       },
     });
-    const value = await answerQuestion("synthetic-user", "6-4-3이 뭐야", deps);
+    const value = await answerQuestion("synthetic-user", "야구에서 숏 투 세컨드 투 퍼스트가 뭐야?", deps);
     assert.equal(generations, 1);
     assert.equal(value.source, expectedSource);
     if (expectedSource === "llm") assert.equal(value.answer, answer);
