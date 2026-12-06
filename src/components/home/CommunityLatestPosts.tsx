@@ -263,11 +263,11 @@ function PostRow({ post, mode }: { post: Post; mode: HomeCommunityFeedMode }) {
         {/* 글 유형 아이콘을 제목 왼쪽에 인라인 배치(오버레이가 선수 얼굴 가림 → 이동). */}
         <div className="flex items-center gap-1">
           <PostTypeIcon post={post} />
-          <p className="text-[14px] leading-[20px] font-medium text-text-primary line-clamp-1">
+          <p className="text-[15px] leading-[20px] font-semibold text-text-primary line-clamp-1">
             {summary || "(내용 없음)"}
           </p>
         </div>
-        <div className="flex items-center gap-1.5 mt-1 text-[11px] leading-[16px] text-text-tertiary">
+        <div className="flex items-center gap-1.5 mt-1 text-[11px] leading-[16px] text-text-secondary">
           <PostLabel post={post} />
           <span className="shrink-0">{timeAgo(post.created_at)}</span>
           <span className="shrink-0 flex items-center gap-0.5 ml-auto pl-1">
@@ -372,10 +372,10 @@ export default function CommunityLatestPosts({ myTeamId, refreshNonce = 0, mode 
   return (
     <section ref={sectionRef} className="scroll-mt-4" data-home-community={mode} aria-label={sectionTitle}>
       <div className="flex items-center justify-between mb-1">
-        <h2 className="text-lg font-semibold leading-[26px] text-text-primary">💬 {sectionTitle}</h2>
+        <h2 className="text-lg font-semibold leading-[26px] text-text-primary">{sectionTitle}</h2>
         <Link prefetch={false}
           href="/community/all-posts"
-          className="flex items-center text-xs text-text-tertiary active:opacity-70 transition-opacity"
+          className="flex items-center text-xs text-text-secondary active:opacity-70 transition-opacity"
         >
           전체글 <ChevronRight size={14} />
         </Link>
