@@ -38,6 +38,19 @@ test('scores, stats, dates, quantities, malformed, negative and compound questio
   }
 });
 
+test('colloquial definition and reading requests do not capture adjacent topics', async () => {
+  const h = harness();
+  for (const q of ['야구 용어 8-4-2 뜻', '8-4-2 읽는 법 알려줘', '8-4-2이라는 게 뭐야', '8-4-2가 뭘까요?', '8-4-2는 어떤 플레이야?']) {
+    const result = await h.ask(q);
+    assert.equal(result.source, 'dictionary', q);
+    assert.match(result.answer, /중견수 → 2루수 → 포수/);
+  }
+  assert.deepEqual(h.calls, []);
+  for (const q of ['8-4-2 읽는 법 말고 횟수', '8-4-2는 어떤 플레이였어 어제?', '야구 용어 말고 8-4-2 주가', '8-4-2라는 게 올해 몇 번?', '8-4-2가 뭘까 말고 선수 알려줘']) {
+    assert.notEqual((await h.ask(q)).source, 'dictionary', q);
+  }
+});
+
 test('model numbers still fail closed even on a notation question', () => {
   for (const answer of ['유격수가 2루로 송구합니다.', '2루로 던져 12개를 기록했습니다.']) {
     assert.equal(validateRagResponse(JSON.stringify({status:'GENERAL', answer}), {generalFallback:{question:'6-4-3이 뭐야?'}}).kind, 'insufficient');

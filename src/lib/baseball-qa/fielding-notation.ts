@@ -8,6 +8,10 @@ const context = /야구(?:에서)?|더블\s*플레이|병살타?/gu;
 function asksMeaning(text: string): boolean {
   const rest = text.replace(context, ' ').trim().replace(/[?？.!~]+$/u, '').trim();
   if (!rest) return true;
+  // Whole colloquial phrases, not independent permissions for words such as
+  // '법', '플레이' or '게' inside a different request.
+  if (/^(?:(?:이|가|은|는)\s*)?(?:뭘까(?:요)?|어떤\s+플레이(?:야|인가요|예요)|읽는\s+법(?:\s+알려\s*(?:줘요?|주세요))?)$/u.test(rest)) return true;
+  if (/^(?:이?라는\s+게|이\s+숫자(?:가|는)?)\s+(?:뭐야|뭐예요|뭔가요)$/u.test(rest)) return true;
   const words = rest.replace(/수비\s*번호[를는가]?/gu, ' ').trim().split(/\s+/u);
   const meaning = /^(?:무엇|뭐|뭔|무슨|어떤|뜻|의미|설명|해석|풀이|풀어|읽는|읽어|알려|가르쳐|이란|란|궁금)/u;
   const modifiers = /^(?:대체|어떻게|얘기해|이|이게|가|은|는|을|를|좀|한번|쉽게|자세히|부탁(?:해.*|드립니다)?|해(?:줘.*|주.*)?|주(?:세요|실래요|시겠어요)|줘요?|소리(?:야|임|예요)?|말(?:이야|인가요)?)$/u;
@@ -18,7 +22,8 @@ function asksMeaning(text: string): boolean {
 export function fieldingNotationDefinition(question: string): string | null {
   const match = notation.exec(question);
   if (!match || match[1] === match[2] || match[2] === match[3]) return null;
-  const before = question.slice(0, match.index);
+  // Only strip the explicit domain prefix before a notation, not an isolated '용어'.
+  const before = question.slice(0, match.index).replace(/^\s*야구\s+용어\s*$/u, '');
   const after = question.slice(match.index + match[0].length);
   if (!asksMeaning(`${before} ${after}`)) return null;
   const order = match.slice(1).map(digit => positions[Number(digit)]).join(' → ');
