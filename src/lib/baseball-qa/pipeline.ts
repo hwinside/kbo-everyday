@@ -46,7 +46,8 @@ import {
   renderDraftAnswer,
   renderDraftUnavailable,
 } from "./roster/draft";
-import { normalizeKey, normalizeQuestion } from "./normalize";
+import { normalizeKey, normalizeQuestion, originalSpellingScope } from "./normalize";
+import { VERIFIED_RATE_UNITS } from "./verified-rate-units";
 import {
   kstYear,
   parseSeriesPrize,
@@ -4767,7 +4768,7 @@ function matchTopicIntroduction(question: string): GlossaryEntry | null {
   return topic.includes("용어") ? BASEBALL_TERMS_INTRO : BASEBALL_RULES_INTRO;
 }
 
-export function matchGlossary(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
+function glossaryIndex(entries: GlossaryEntry[]) {
   const index = new Map<string, GlossaryEntry>();
   for (const entry of entries) {
     for (const name of [entry.term, ...entry.aliases]) {
@@ -4775,9 +4776,21 @@ export function matchGlossary(entries: GlossaryEntry[], question: string): Gloss
       index.set(normalizeQuestion(name), entry);
     }
   }
+  return index;
+}
+
+const verifiedDefinitionIndex = glossaryIndex([VERIFIED_RATE_UNITS]);
+
+export function matchGlossary(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
+  const index = glossaryIndex(entries);
+  const raw = normalizeKey(question);
   const key = normalizeQuestion(question);
-  const exact = index.get(normalizeKey(question)) ?? index.get(key);
+  const exact = index.get(raw) ?? index.get(key);
   if (exact) return exact;
+  // Single syllables and particle-only fragments are ambiguous without a request.
+  const verified = verifiedDefinitionIndex.get(raw) ?? verifiedDefinitionIndex.get(key);
+  if (verified && (key.length > 1 || raw === `${key}이란` || raw === `${key}란`
+    || originalSpellingScope(question) !== question)) return verified;
   return matchTopicIntroduction(question) ?? matchQuantityGlossary(entries, question);
 }
 
@@ -4799,11 +4812,7 @@ function matchQuantityGlossary(entries: GlossaryEntry[], question: string): Glos
   };
   const rate = quantityKey.match(/^(?:타율)?([0-9])할(?:([0-9])푼)?(?:([0-9])리)?$/u);
   const averageEntry = index.get("타율");
-  // A standalone unit needs a definition, not a player record or a generated example.
-  if (averageEntry && /^(?:야구에서|타율에서)?할(?:(?:이|은)?(?:뭐야|뭔가요|뭐예요)|(?:의)?뜻(?:을?알려줘)?)$/u.test(normalizeKey(question))) return {
-    ...averageEntry,
-    answer: "타율을 읽을 때 ‘할’은 소수 첫째 자리의 단위입니다. 1할은 타율 0.100, 3할은 0.300으로, 10타수 3안타를 치면 타율이 3할입니다.",
-  };
+
   if (rate && averageEntry) return {
     ...averageEntry,
     answer: `타율 표기에서 ${rate[1]}할${rate[2] ? ` ${rate[2]}푼` : ""}${rate[3] ? ` ${rate[3]}리` : ""}${rate[3] ? "는" : "은"} 0.${rate[1]}${rate[2] ?? "0"}${rate[3] ?? "0"}을 뜻합니다. ${averageEntry.answer}`,

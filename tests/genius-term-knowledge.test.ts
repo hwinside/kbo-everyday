@@ -414,7 +414,9 @@ test('quantity definitions preserve attached RBI/rate values without provider or
     ['2타점적시타가 뭐야?', '2타점을'], ['3 타점 적시타 뜻', '3타점을'],
     ['1할 6푼이 뭐야?', '0.160'], ['타율 2할8푼5리 알려줘', '0.285'],
     ['0할 0푼은 뭐야?', '0.000'], ['할이 뭐야?', '1할은 타율 0.100'],
-    ['야구에서 할의 뜻', '3할은 0.300'],
+    ['야구에서 할의 뜻', '3할은 0.300'], ['푼이 뭐죠?', '1푼은 0.010'],
+    ['리의 의미', '1리는 0.001'], ['할푼리가 무슨 뜻이야?', '1리는 0.001'],
+    ['타율에서 리가 뭔가요?', '1리는 0.001'],
   ]) {
     const h = harness();
     const result = await answerQuestion('qa-quantity', question, {
@@ -432,6 +434,7 @@ test('quantity definitions preserve attached RBI/rate values without provider or
     '1할 6푼이면 잘하는 거야?', '1할 16푼', '1할 할인 뭐야?', '타율 1할 6푼과 OPS 차이',
     '2타점적시타랑 보크 알려줘', '1할6푼 영화 추천',
     '몇 할이야?', '할인이 뭐야?', '유격수 역할이 뭐야?', '올해 몇 할인지 알려줘', '할 뜻밖이야',
+    '할', '푼', '리?', '할은', '할 수 있어?', '김도영 타율 몇 할이야', '김도영 할이 뭐야', '리그가 뭐죠?',
   ]) assert.equal(matchGlossary(glossary, question), null, question);
   assert.match(matchGlossary([], '2타점적시타')!.answer, /2타점을/);
   assert.equal(matchGlossary([], '1할6푼'), null);
