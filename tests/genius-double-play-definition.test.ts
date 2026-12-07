@@ -58,6 +58,16 @@ test('a definition stem inside an unrelated word does not answer for the user', 
   }
 });
 
+for (const tail of ['이 뭐죠', '이 뭐니', ' 뜻이 뭐야', ' 무슨 의미야', ' 좀 알려줄래', ' 뜻이 뭔가요', ' 의미가 뭐야', '은 무엇입니까', ' 무슨 뜻일까', ' 설명해줄래', ' 알려줄래?', ' 뜻풀이']) {
+  test(`review regression: definition request ${tail}`, async () => {
+    const h = harness();
+    const result = await h.ask(`6-4-3${tail}`);
+    assert.deepEqual([result.source, result.answer, h.calls], [
+      'dictionary', '유격수 → 2루수 → 1루수 순서로 공이 이어졌다는 수비 기록 표기입니다. 숫자는 각 수비수의 포지션을 나타냅니다.', [],
+    ]);
+  });
+}
+
 test('model numbers still fail closed even on a notation question', () => {
   for (const answer of ['유격수가 2루로 송구합니다.', '2루로 던져 12개를 기록했습니다.']) {
     assert.equal(validateRagResponse(JSON.stringify({status:'GENERAL', answer}), {generalFallback:{question:'6-4-3이 뭐야?'}}).kind, 'insufficient');
