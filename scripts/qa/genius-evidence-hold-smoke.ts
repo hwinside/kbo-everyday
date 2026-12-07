@@ -29,7 +29,8 @@ for (const question of ["이해가 안돼… 예를 들어줘", "그니까 어�
     { numericEvidence: true, evidence: [official], generalFallback: { question } });
   assert.equal(value.kind, "insufficient");
   assert.equal(value.kind === "insufficient" && value.reason, "numeric_not_in_question");
-  assert.equal(renderRagHold(value), RAG_NEUTRAL_HOLD);
+  assert.match(renderRagHold(value), /답변 초안에.*숫자/);
+  assert.doesNotMatch(renderRagHold(value), /\d|공식 자료|다시 질문|숫자를 알려/);
 }
 assert.equal(renderRagHold({ kind: "insufficient", reason: "numeric_claim_ungrounded" }), RAG_NEUTRAL_HOLD);
 assert.doesNotMatch(RAG_NUMBER_HOLD, /필요한|질문하신|자료가 없/);
@@ -92,7 +93,7 @@ async function main() {
   await run("official", "인필드 플라이 규칙 알려줘", JSON.stringify({ status: "GROUNDED", answer: "7명이 아웃됩니다.", calendarClaims: [] }), RAG_NUMBER_HOLD, "numeric_not_in_evidence");
   await run("team", "두산 홈구장은 사직이야?", JSON.stringify({ status: "INSUFFICIENT" }), RAG_NEUTRAL_HOLD, "model_insufficient");
   await run("team", "두산 홈구장은 어디야?", JSON.stringify({ status: "GROUNDED", answer: "7개의 구장을 사용합니다." }), RAG_NEUTRAL_HOLD, "numeric_claim_ungrounded");
-  await run("official", "인필드 플라이 규칙 알려줘", JSON.stringify({ status: "GENERAL", answer: "7명이 아웃됩니다." }), RAG_NEUTRAL_HOLD, "numeric_not_in_question");
+  await run("official", "인필드 플라이 규칙 알려줘", JSON.stringify({ status: "GENERAL", answer: "7명이 아웃됩니다." }), "답변 초안에 확인되지 않은 숫자가 포함돼 있어 답변을 보류했습니다.", "numeric_not_in_question");
   console.log("evidence hold pipeline/storage/replay checks passed; factual answer recovery NOT evaluated");
 }
 void main().catch(error => { console.error(error); process.exitCode = 1; });
