@@ -68,6 +68,33 @@ for (const tail of ['이 뭐죠', '이 뭐니', ' 뜻이 뭐야', ' 무슨 의�
   });
 }
 
+test('request verbs must end at a word boundary', async () => {
+  for (const tail of ['알려진선수', '읽어봤어', '풀어헤쳐', '뭐해', '뜻 해주머니', '뜻 부탁해결']) {
+    assert.notEqual((await harness().ask(`6-4-3 ${tail}`)).source, 'dictionary', tail);
+  }
+});
+
+test('definition inflections preserve dictionary answers', async () => {
+  const h = harness();
+  for (const tail of ['알려주실래요', '알려주시겠어요', '설명해주시겠어요', '설명해봐', '알려줘봐', '읽어봐', '뜻이요', '뜻입니까', '뜻임', '무슨 뜻이니', '뭐일까요', '뭐지요', '무엇인가', '무엇일까요', '무엇이죠']) {
+    const result = await h.ask(`6-4-3 ${tail}`);
+    assert.equal(result.source, 'dictionary', tail);
+    assert.match(result.answer, /유격수 → 2루수 → 1루수/);
+  }
+  assert.deepEqual(h.calls, []);
+});
+
+test('composed auxiliaries retain intent across notation subjects', async () => {
+  for (const subject of ['6-4-3', '6-4-3이', '6-4-3은', '6-4-3 병살']) {
+    const h = harness();
+    for (const tail of ['가르쳐봐줘요', '풀이해주시죠', '읽어줘봐요', '해석해실래요']) {
+      const { source } = await h.ask(`${subject} ${tail}`);
+      if (tail === '해석해실래요') assert.notEqual(source, 'dictionary');
+      else assert.equal(source, 'dictionary', tail);
+    }
+  }
+});
+
 test('model numbers still fail closed even on a notation question', () => {
   for (const answer of ['유격수가 2루로 송구합니다.', '2루로 던져 12개를 기록했습니다.']) {
     assert.equal(validateRagResponse(JSON.stringify({status:'GENERAL', answer}), {generalFallback:{question:'6-4-3이 뭐야?'}}).kind, 'insufficient');
