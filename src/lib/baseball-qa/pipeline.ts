@@ -4799,6 +4799,11 @@ function matchQuantityGlossary(entries: GlossaryEntry[], question: string): Glos
   };
   const rate = quantityKey.match(/^(?:타율)?([0-9])할(?:([0-9])푼)?(?:([0-9])리)?$/u);
   const averageEntry = index.get("타율");
+  // A standalone unit needs a definition, not a player record or a generated example.
+  if (averageEntry && /^(?:야구에서|타율에서)?할(?:(?:이|은)?(?:뭐야|뭔가요|뭐예요)|(?:의)?뜻(?:을?알려줘)?)$/u.test(normalizeKey(question))) return {
+    ...averageEntry,
+    answer: "타율을 읽을 때 ‘할’은 소수 첫째 자리의 단위입니다. 1할은 타율 0.100, 3할은 0.300으로, 10타수 3안타를 치면 타율이 3할입니다.",
+  };
   if (rate && averageEntry) return {
     ...averageEntry,
     answer: `타율 표기에서 ${rate[1]}할${rate[2] ? ` ${rate[2]}푼` : ""}${rate[3] ? ` ${rate[3]}리` : ""}${rate[3] ? "는" : "은"} 0.${rate[1]}${rate[2] ?? "0"}${rate[3] ?? "0"}을 뜻합니다. ${averageEntry.answer}`,

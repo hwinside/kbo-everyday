@@ -413,7 +413,8 @@ test('quantity definitions preserve attached RBI/rate values without provider or
   for (const [question, expected] of [
     ['2타점적시타가 뭐야?', '2타점을'], ['3 타점 적시타 뜻', '3타점을'],
     ['1할 6푼이 뭐야?', '0.160'], ['타율 2할8푼5리 알려줘', '0.285'],
-    ['0할 0푼은 뭐야?', '0.000'],
+    ['0할 0푼은 뭐야?', '0.000'], ['할이 뭐야?', '1할은 타율 0.100'],
+    ['야구에서 할의 뜻', '3할은 0.300'],
   ]) {
     const h = harness();
     const result = await answerQuestion('qa-quantity', question, {
@@ -430,6 +431,7 @@ test('quantity definitions preserve attached RBI/rate values without provider or
     '김도영 2타점적시타 언제 쳤어?', '2타점적시타 유래', '4타점적시타',
     '1할 6푼이면 잘하는 거야?', '1할 16푼', '1할 할인 뭐야?', '타율 1할 6푼과 OPS 차이',
     '2타점적시타랑 보크 알려줘', '1할6푼 영화 추천',
+    '몇 할이야?', '할인이 뭐야?', '유격수 역할이 뭐야?', '올해 몇 할인지 알려줘', '할 뜻밖이야',
   ]) assert.equal(matchGlossary(glossary, question), null, question);
   assert.match(matchGlossary([], '2타점적시타')!.answer, /2타점을/);
   assert.equal(matchGlossary([], '1할6푼'), null);
