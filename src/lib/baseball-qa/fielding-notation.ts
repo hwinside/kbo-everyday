@@ -13,7 +13,8 @@ function asksMeaning(text: string): boolean {
   if (/^(?:(?:이|가|은|는)\s*)?(?:뭘까(?:요)?|어떤\s+플레이(?:야|인가요|예요)|읽는\s+법(?:\s+알려\s*(?:줘요?|주세요))?)$/u.test(rest)) return true;
   if (/^(?:이?라는\s+게|이\s+숫자(?:가|는)?)\s+(?:뭐야|뭐예요|뭔가요)$/u.test(rest)) return true;
   const words = rest.replace(/수비\s*번호[를는가]?/gu, ' ').trim().split(/\s+/u);
-  const meaning = /^(?:무엇|뭐|뭔|무슨|어떤|뜻|의미|설명|해석|풀이|풀어|읽는|읽어|알려|가르쳐|이란|란|궁금)/u;
+  // Match complete words: a shared prefix does not turn a team or player question into a definition.
+  const meaning = /^(?:무슨|어떤|무엇(?:인가요|이야|을)?|뭐(?:야|예요|에요|임|냐(?:고)?|게|를|지)?|뭔(?:가요|데요?|지)?|(?:뜻|의미)(?:이야|인가요|이지|이에요|예요|이죠|인지|은|는|을|를|해요?)?|(?:설명|해석|풀이)(?:을|를|해(?:줘요?|주세요|요)?)?|풀어(?:서|줘요?|주세요)?|읽는|읽어(?:요|줘요?|주세요)?|(?:알려|가르쳐)(?:줘요?|주세요)?|이란|란|궁금(?:해요?|합니다)?)$/u;
   const modifiers = /^(?:대체|어떻게|얘기해|이|이게|가|은|는|을|를|좀|한번|쉽게|자세히|부탁(?:해.*|드립니다)?|해(?:줘.*|주.*)?|주(?:세요|실래요|시겠어요)|줘요?|소리(?:야|임|예요)?|말(?:이야|인가요)?)$/u;
   return words.some(word => meaning.test(word)) && words.every(word => /^[가-힣]+$/u.test(word) && (meaning.test(word) || modifiers.test(word))) &&
     !/(?:말고|말아|아니|아닌|않|없|몇|언제|누구|누가|얼마|기록|확률|최다|스코어|오늘|어제|내일|는데|지만|[하라]고|뜻과|의미와)/u.test(rest);

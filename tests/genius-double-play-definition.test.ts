@@ -51,6 +51,13 @@ test('colloquial definition and reading requests do not capture adjacent topics'
   }
 });
 
+test('a definition stem inside an unrelated word does not answer for the user', async () => {
+  for (const tail of ['어떤선수야', '무슨팀이야', '뭐해', '뜻밖이야', '무슨요일이야']) {
+    const result = await harness().ask(`5-4-3 ${tail}?`);
+    assert.notEqual(result.source, 'dictionary', tail);
+  }
+});
+
 test('model numbers still fail closed even on a notation question', () => {
   for (const answer of ['유격수가 2루로 송구합니다.', '2루로 던져 12개를 기록했습니다.']) {
     assert.equal(validateRagResponse(JSON.stringify({status:'GENERAL', answer}), {generalFallback:{question:'6-4-3이 뭐야?'}}).kind, 'insufficient');
