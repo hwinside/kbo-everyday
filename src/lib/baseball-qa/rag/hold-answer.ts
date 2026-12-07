@@ -19,8 +19,8 @@ export function renderRagHold(value: ValidatedRagAnswer): string {
     // These guards do not establish an evidence deficit: tier2 numbers are
     // blocked without comparison; GENERAL numbers may be absent from the
     // question even when the user never asked for a numeric answer.
+    case "numeric_not_in_question": return "답변 초안에 확인되지 않은 숫자가 포함돼 있어 답변을 보류했습니다.";
     case "numeric_claim_ungrounded":
-    case "numeric_not_in_question":
     case "model_insufficient": return RAG_NEUTRAL_HOLD;
     default: return RAG_RESPONSE_HOLD;
   }
