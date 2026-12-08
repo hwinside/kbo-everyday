@@ -67,6 +67,24 @@ async function run(path: "official" | "team", question: string, raw: string, exp
   assert.equal(replay.source, "unsure");
   assert.equal(calls, 1, "durable replay must not regenerate");
   assert.equal(lastLog?.ragDiscardReason, reason);
+  stored = null; // next message has an independent durable boundary
+  const why = await answerQuestion("evidence-hold-fixture", "왜요?", { ...deps,
+    loadPreviousTurn: async () => ({ question, answer: expected, jobSource: "unsure",
+      answeredAt: "2026-09-30T08:59:00Z", currentCreatedAt: "2026-09-30T09:00:00Z" }) });
+  assert.equal(why.source, "scope_guide", "explain the preceding hold without another model call");
+  assert.match(why.answer, /예를 들어/);
+  if (expected === RAG_NEUTRAL_HOLD || expected === RAG_RESPONSE_HOLD) assert.match(why.answer, /이유는 확인되지/);
+  assert.equal(calls, 1);
+  for (const [followup, override] of [
+    ["왜요?", { jobSource: "dictionary" }], ["왜요?", { answeredAt: "2026-09-30T08:49:59Z" }],
+    ["왜요?", { answer: "다른 답변" }], ["왜 도루를 해요?", {}],
+  ] as const) {
+    stored = null;
+    const other = await answerQuestion("evidence-hold-fixture", followup, { ...deps,
+      loadPreviousTurn: async () => ({ question, answer: expected, jobSource: "unsure",
+        answeredAt: "2026-09-30T08:59:00Z", currentCreatedAt: "2026-09-30T09:00:00Z", ...override }) });
+    assert.notEqual(other.answer, why.answer);
+  }
 }
 async function main() {
   // Actual independent #1643 model output: a standings year was emitted as
