@@ -31,7 +31,7 @@ import type { ServedBatterSnapshot } from "./stats/served-record";
 
 import {
   isFollowupPhrase,
-  selectContextTurn, normalizeFollowup,
+  selectContextTurn,
   selectAppFactContextTurn,
   selectDraftContextTurn,
   type ContextTurn,
@@ -6255,7 +6255,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   let appFactContext: ContextTurn | null = null;
   let originContext: ContextTurn | null = null;
   let draftContext: ContextTurn | null = null;
-  let followupGuide: string | null = null;
+  let holdExplanation: string | null = null;
   // 입단 후속 재결속(#1140)은 상시 로드된 같은 row 를 쓰되 **전용 selector 로만** 자격을
   // 본다 — 글로벌 allowlist(확장판)가 통과시킨 row 라도 draft 재결속 자격(rag·
   // kbo_structured, 직전 "질문"에서 선수 재결속, 답은 공식 필드 렌더)은 별도다.
@@ -6280,11 +6280,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       }
       // draft 전용: 공식 필드 확정 렌더용 (더 좁은 allowlist, #1140 계약 유지).
       draftContext = draftFollowup ? selectDraftContextTurn(row) : null;
-      if (context && row?.jobSource === "unsure") followupGuide = explainDeliveredHold(question, row.answer);
-      if (context && row?.jobSource === "dictionary" && /^(?:왜|왜요|왜죠)$/u.test(normalizeFollowup(question))
-        && row.answer && fieldingNotationDefinition(context.question) === row.answer) {
-        followupGuide = "숫자로 수비 위치를 표시하는 이유가 궁금하신가요, 아니면 수비수가 그 순서로 송구하는 이유가 궁금하신가요?";
-      }
+      if (context && row?.jobSource === "unsure") holdExplanation = explainDeliveredHold(question, row.answer);
     } catch {
       appFactContext = null;
       context = null;
@@ -6298,8 +6294,8 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   // Bind an explicit deictic followup to a single prior USER term before routing.
   // Safety and off-topic decisions on the original question still have precedence.
   const rawRoute = routeQuestion(question, glossary, players, context !== null);
-  if (followupGuide && ["llm_scope_gate", "context_missing", "baseball_rule_term"].includes(rawRoute)) {
-    return settleThroughDurableBoundary({ answer: followupGuide, source: "scope_guide" }, followupGuide,
+  if (holdExplanation && ["llm_scope_gate", "context_missing", "baseball_rule_term"].includes(rawRoute)) {
+    return settleThroughDurableBoundary({ answer: holdExplanation, source: "scope_guide" }, holdExplanation,
       { userId, question, questionNorm, remaining, deps });
   }
   const originAllowed = origin && ["baseball_rule_term", "llm_scope_gate", "context_missing"].includes(rawRoute)

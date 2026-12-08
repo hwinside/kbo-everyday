@@ -88,25 +88,6 @@ async function run(path: "official" | "team", question: string, raw: string, exp
     assert.equal(guided.answer, why.answer);
     assert.equal(calls, 1);
   }
-  if (reason === "numeric_not_in_question") {
-    stored = null; // first message has its own durable boundary
-    const first = "5-4-3이 뭐야?";
-    const definition = await answerQuestion("evidence-hold-fixture", first, deps);
-    assert.equal(definition.source, "dictionary");
-    const row = { question: first, answer: definition.answer, jobSource: "dictionary",
-      answeredAt: "2026-09-30T08:59:00Z", currentCreatedAt: "2026-09-30T09:00:00Z" };
-    for (const [next, previous, shouldClarify] of [
-      ["왜?", row, true], ["왜 도루를 해요?", row, false],
-      ["왜?", { ...row, answer: "다른 설명" }, false], ["왜?", { ...row, jobSource: "rag" }, false],
-      ["왜?", { ...row, answeredAt: "2026-09-30T08:49:59Z" }, false],
-    ] as const) {
-      stored = null;
-      const before = calls;
-      const result = await answerQuestion("evidence-hold-fixture", next, { ...deps, loadPreviousTurn: async () => previous });
-      assert.equal(result.answer.includes("송구"), shouldClarify, "clarify notation vs play only after matching definition");
-      if (shouldClarify) { assert.equal(result.source, "scope_guide"); assert.equal(calls, before); }
-    }
-  }
   for (const [followup, override] of [
     ["왜요?", { jobSource: "dictionary" }], ["왜요?", { answeredAt: "2026-09-30T08:49:59Z" }],
     ["왜요?", { answer: "다른 답변" }], ["왜 도루를 해요?", {}],
