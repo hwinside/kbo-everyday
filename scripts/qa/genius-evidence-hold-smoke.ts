@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fixture from "./fixtures/genius-standings-calendar-hold.json";
 import { answerQuestion, unpackStoredQaFinal, type QaDeps, type LlmResult } from "../../src/lib/baseball-qa/pipeline";
 import { RAG_DISCARD_REASONS, validateRagResponse, type RagEvidence } from "../../src/lib/baseball-qa/rag/retrieve";
-import { renderRagHold, RAG_DATE_HOLD, RAG_NUMBER_HOLD, RAG_NEUTRAL_HOLD, RAG_RESPONSE_HOLD } from "../../src/lib/baseball-qa/rag/hold-answer";
+import { explainDeliveredHold, renderRagHold, RAG_DATE_HOLD, RAG_NUMBER_HOLD, RAG_NEUTRAL_HOLD, RAG_RESPONSE_HOLD } from "../../src/lib/baseball-qa/rag/hold-answer";
 
 const official: RagEvidence = { content: "2025년 포스트시즌은 10월 6일 시작했다.", pageTitle: "연감", sectionPath: "포스트시즌",
   canonicalUrl: "https://www.koreabaseball.com/kbo/board/ebook/ebookpublication.aspx", revision: "fixture", asOf: "2026-09-30", sourceGrade: "tier1",
@@ -11,6 +11,10 @@ const official: RagEvidence = { content: "2025년 포스트시즌은 10월 6일 
 const team: RagEvidence = { ...official, content: "두산 베어스는 서울종합운동장 야구장을 홈구장으로 사용한다.", pageTitle: "두산 베어스", sectionPath: "홈구장",
   canonicalUrl: "https://namu.wiki/w/두산%20베어스", sourceGrade: "tier2", calendarSeason: undefined };
 
+assert.equal(explainDeliveredHold("?? 왜죠?", "다른 보류 문장"), null);
+for (const topical of ["왜 안돼요 포수는?", "왜 답변을 못해요 감독 교체는?", "왜 그래요 투수들이?"]) {
+  assert.equal(explainDeliveredHold(topical, RAG_NEUTRAL_HOLD), null);
+}
 for (const reason of RAG_DISCARD_REASONS) {
   const answer = renderRagHold({ kind: "insufficient", reason });
   assert.doesNotMatch(answer, /이해하지 못|구체적으로|다시 작성|공식 자료가 없/);
@@ -75,6 +79,15 @@ async function run(path: "official" | "team", question: string, raw: string, exp
   assert.match(why.answer, /예를 들어/);
   if (expected === RAG_NEUTRAL_HOLD || expected === RAG_RESPONSE_HOLD) assert.match(why.answer, /이유는 확인되지/);
   assert.equal(calls, 1);
+  for (const followup of ["?? 왜죠?", "왜 그래요ㅠㅠ", "왜 안돼요?", "왜 답변을 못해요?"]) {
+    stored = null;
+    const guided = await answerQuestion("evidence-hold-fixture", followup, { ...deps,
+      loadPreviousTurn: async () => ({ question, answer: expected, jobSource: "unsure",
+        answeredAt: "2026-09-30T08:59:00Z", currentCreatedAt: "2026-09-30T09:00:00Z" }) });
+    assert.equal(guided.source, "scope_guide", "standalone hold clarification");
+    assert.equal(guided.answer, why.answer);
+    assert.equal(calls, 1);
+  }
   for (const [followup, override] of [
     ["왜요?", { jobSource: "dictionary" }], ["왜요?", { answeredAt: "2026-09-30T08:49:59Z" }],
     ["왜요?", { answer: "다른 답변" }], ["왜 도루를 해요?", {}],

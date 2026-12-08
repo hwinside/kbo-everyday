@@ -9,7 +9,9 @@ const DRAFT_NUMBER_HOLD = "답변 초안에 확인되지 않은 숫자가 포함
 
 // Only describe a delivered, recognized hold. Never quote a previous user's text.
 export function explainDeliveredHold(question: string, delivered: string | null): string | null {
-  if (!/^(?:왜|왜요|왜죠|왜 그래|왜 그런가요|왜 안 돼요|왜 답을 못 해요)$/.test(normalizeFollowup(question))) return null;
+  // Ignore chat punctuation only at the edges; never drop topical words.
+  const followup = normalizeFollowup(question).replace(/^[?？]+\s*/u, "").replace(/\s*[ㅠㅜㅋㅎ]+$/u, "");
+  if (!/^왜(?:요|죠| ?그래(?:요)?| ?그런가요| ?안 ?돼(?:요)?| ?답(?:변)?(?:을)? ?못 ?해(?:요)?)?$/u.test(followup)) return null;
   if (delivered === RAG_NUMBER_HOLD || delivered === DRAFT_NUMBER_HOLD) return "앞선 답변에 검증하지 못한 숫자가 있어 그대로 알려드리지 않았어요. 예를 들어 기록이 궁금하면 선수·시즌·기록명을, 뜻이 궁금하면 용어를 적어 주세요.";
   if (delivered === RAG_DATE_HOLD) return "앞선 답변을 자료와 대조해 확인하지 못했어요. 예를 들어 어느 시즌의 어떤 경기나 규정인지 짚어 다시 물어보실 수 있어요.";
   if (delivered === RAG_NEUTRAL_HOLD || delivered === RAG_RESPONSE_HOLD) return "앞선 질문에는 확실한 답을 드리지 못했어요. 더 구체적인 이유는 확인되지 않아요. 예를 들어 궁금한 선수나 용어를 적고, 어떤 점이 궁금한지 한 가지씩 물어봐 주세요.";
