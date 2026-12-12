@@ -206,6 +206,29 @@ function makeDeps(overrides: Partial<QaDeps> = {}): {
 
 async function run(): Promise<void> {
   players = await loadRosterPlayers();
+  // An ungrounded generic draft must not confirm the premise or invent a motive.
+  for (const question of [
+    "김도영이 왜 LG로 이적했어?", "김도영은 삼성으로 왜 이적했나요?", "김도영 이적 이유",
+    "김도영이 한화로 이적한 이유가 뭐야?", "왜 김도영은 KT와 재계약했나요?", "김도영이 왜 이적했나요?",
+    "김도영은 왜 삼성과 계약했어?", "김도영 왜 이적 함?", "김도영이 왜 이적을 했지?",
+    "김도영이 이적한 이유는?", "김도영이 FA 계약한 이유가?", "김도영의 재계약 이유는 뭔가요?",
+  ]) {
+    const { deps, calls, logs } = makeDeps();
+    const result = await answerQuestion("transfer", question, deps);
+    assert.equal(result.source, "history_hold", question);
+    assert.match(result.answer, /현재 소속만으로/);
+    assert.match(result.answer, /구단 발표/);
+    assert.equal(logs.at(-1)?.answer, result.answer);
+    assert.equal(calls.genericLlm, 0);
+    assert.equal(calls.cacheReads, 0);
+  }
+  for (const question of ["김도영 이적했어?", "김도영이 왜 이적하지 않았어?", "김도영이 왜 계약을 해지했어?", "김도영이 이적하면 왜 안 돼?"]) {
+    const { deps, calls } = makeDeps();
+    const result = await answerQuestion("other", question, deps);
+    assert.equal(result.source, "llm", question);
+    assert.equal(result.answer, "LG 트윈스는 서울을 연고로 하는 KBO 리그 구단입니다.");
+    assert.equal(calls.genericLlm, 1);
+  }
   assert.ok(players.length > 0, "실제 로스터 loader 가 선수를 돌려줘야 한다");
 
   let passed = 0;

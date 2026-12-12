@@ -1896,6 +1896,21 @@ const TEAM_ALIASES: ReadonlyArray<{
 ];
 const TEAM_WORDS = TEAM_ALIASES.flatMap(({ shorts, nicks }) => [...shorts, ...nicks]);
 
+// Match the complete question, not a keyword in a conditional, denial or stat request.
+function asksTransferReason(question: string, player: RagPlayerCandidate): boolean {
+  const text = question.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/[?!.~]+$/u, "");
+  const name = player.name.normalize("NFKC").toLowerCase();
+  if (!text.includes(name) || /[@#]/u.test(text)) return false;
+  const request = text.replace(name, "@");
+  const team = TEAM_WORDS.find(word => request.includes(word));
+  const pattern = team ? request.replace(team, "#") : request;
+  const parts = /^(왜)?@[이가은는의]?(왜)?(?:#(?:으로|로|와|과))?(왜)?(?:fa)?(?:이적|재계약|계약)(?:을)?(.+)$/.exec(pattern);
+  if (!parts) return false;
+  const why = parts.slice(1, 4).filter(Boolean).length;
+  if (why === 1) return /^(?:함|했(?:어|지|죠|니|냐|나요|습니까|을까)요?)$/u.test(parts[4]);
+  return why === 0 && /^(?:한)?이유[가는]?(?:뭐야|뭐예요|뭔가요|궁금해요?)?$/u.test(parts[4]);
+}
+
 /**
  * `<X> <지표>` 에서 `<X>` 자리에 오지만 **자기 자신이 엔티티가 아니고 앞서 지명된
  * 구단을 가리키는** 대용어.
@@ -7314,6 +7329,13 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       : null;
   if (newsRagCandidate) {
     return answerNewsRagQuestion(userId, question, questionNorm, newsRagCandidate, remaining, deps);
+  }
+
+  // Keep dated news first. A roster or team profile cannot establish the transaction or motive.
+  if (injuryPlayer && recordIntent.kind === "none" && !statDefinition && asksTransferReason(question, injuryPlayer)) {
+    const answer = "현재 소속만으로는 이적이나 계약이 실제로 있었는지, 왜 그런 결정을 했는지 확인할 수 없어요. 해당 시점의 구단 발표로 사실을, 선수나 구단의 인터뷰로 이유를 확인해 주세요.";
+    await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
+    return { status: 200, answer, source: "history_hold", remaining };
   }
 
   const teamRagCandidate =
