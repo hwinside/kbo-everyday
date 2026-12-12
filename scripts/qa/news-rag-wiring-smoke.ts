@@ -31,6 +31,8 @@ import {
   resolveRagNewsCandidate,
   resolvePlayerInjuryNewsCandidate,
   resolveNamedPlayerCandidate,
+  asksTransferReason,
+  resolveSeasonRecordIntentFor,
   NEWS_UNAVAILABLE_ANSWER,
   TEAM_STAT_HOLD_ANSWER,
   type GlossaryEntry,
@@ -206,14 +208,51 @@ function makeDeps(overrides: Partial<QaDeps> = {}): {
 
 async function run(): Promise<void> {
   players = await loadRosterPlayers();
+  // Same evidence, answer, attribution and calls as main. Never substitute a hold for a document.
+  for (const [question, source, lane] of [
+    ["김도영이 왜 LG로 이적했어?", "team_rag", "team"],
+    ["김도영 이적 이유 알려줘", "rag", "player"],
+    ["최근 김도영이 왜 LG로 이적했어?", "news_rag", "news"],
+  ] as const) {
+    const trace: string[] = [];
+    const statement = "LG 트윈스 구단 발표에 따르면 김도영은 조건 차이로 팀을 옮겼습니다.";
+    const answer = lane === "news" ? `어제 ${statement}` : statement;
+    const evidence: RagEvidence = lane === "news" ? { ...LG_YESTERDAY, pageTitle: statement, content: `8월 7일 ${statement}` } : {
+      content: answer, pageTitle: "선수 이동", canonicalUrl: "https://namu.wiki/w/LG",
+      revision: "etag:x", sectionPath: "선수 이동", asOf: "2026-08-05",
+      sourceGrade: "tier2", sourceKind: "namu_document",
+    };
+    const model = (kind: string) => async () => {
+      trace.push(kind);
+      return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer }), inputTokens: 1, outputTokens: 1 };
+    };
+    const { deps, calls } = makeDeps({
+      searchRag: async c => { trace.push(c.entityType); return [evidence]; },
+      searchNewsRag: async () => { trace.push("news"); return [evidence]; },
+      callTeamRagLlm: model("team"), callRagLlm: model("player"), callNewsRagLlm: model("news"),
+    });
+    const result = await answerQuestion("grounded", question, deps);
+    assert.equal(result.source, source, question);
+    assert.equal(result.answer, `${answer}\n\n📄 출처: ${lane === "news" ? "네이버 스포츠 기사" : "나무위키"}`);
+    assert.equal(result.sourceUrl, evidence.canonicalUrl);
+    assert.deepEqual(trace, [lane, lane]);
+    assert.deepEqual([calls.genericLlm, calls.cacheReads, calls.officialSearch], [0, 0, 0]);
+  }
   // An ungrounded generic draft must not confirm the premise or invent a motive.
   for (const question of [
     "김도영이 왜 LG로 이적했어?", "김도영은 삼성으로 왜 이적했나요?", "김도영 이적 이유",
     "김도영이 한화로 이적한 이유가 뭐야?", "왜 김도영은 KT와 재계약했나요?", "김도영이 왜 이적했나요?",
     "김도영은 왜 삼성과 계약했어?", "김도영 왜 이적 함?", "김도영이 왜 이적을 했지?",
     "김도영이 이적한 이유는?", "김도영이 FA 계약한 이유가?", "김도영의 재계약 이유는 뭔가요?",
+    "김도영이 왜 이적한 거야", "김도영 이적 이유 알려줘", "김도영이 왜 이적했는지 알려줘",
+    "김도영 선수가 왜 이적했어", "김도영 왜 팀 옮겼어", "김도영 왜 트레이드됐어",
+    "김도영 방출 이유", "김도영이 왜 LG랑 계약했어", "김도영 왜 KIA를 떠났어",
+    "어째서 김도영이 이적했어", "김도영이 이적을 왜 했어", "김도영 이적은 왜 한 거야",
+    "김도영이 왜 LG 트윈스로 이적했어", "김도영이 FA로 왜 삼성 갔어", "김도영 이적 사유",
+    "김도영 이적 배경이 뭐야", "김도영이 이적한 까닭", "김도영이 왜 다년계약했어",
+    "김도영 왜 재계약 안 하고 이적했어", "김도영이 LG 간 이유",
   ]) {
-    const { deps, calls, logs } = makeDeps();
+    const { deps, calls, logs } = makeDeps({ searchRag: async () => [] });
     const result = await answerQuestion("transfer", question, deps);
     assert.equal(result.source, "history_hold", question);
     assert.match(result.answer, /현재 소속만으로/);
@@ -222,12 +261,38 @@ async function run(): Promise<void> {
     assert.equal(calls.genericLlm, 0);
     assert.equal(calls.cacheReads, 0);
   }
-  for (const question of ["김도영 이적했어?", "김도영이 왜 이적하지 않았어?", "김도영이 왜 계약을 해지했어?", "김도영이 이적하면 왜 안 돼?"]) {
+  for (const question of [
+    "김도영 이적했어?", "김도영이 왜 이적하지 않았어?", "김도영이 왜 계약을 해지했어?", "김도영이 이적하면 왜 안 돼?",
+    "김도영 왜 이적했어 그리고 잘 지내", "김도영 이적 이유 알려줘 그리고 잘 지내",
+    "친구가 김도영 이적 이유", "왜 김도영 왜 이적했어", "김도영이 왜 이적했다고 생각해",
+    "김도영이 이적한 이유는 돈이야?", "김도영과 최형우는 왜 이적했어", "김도영 왜 2군 갔어",
+  ]) {
     const { deps, calls } = makeDeps();
     const result = await answerQuestion("other", question, deps);
     assert.equal(result.source, "llm", question);
     assert.equal(result.answer, "LG 트윈스는 서울을 연고로 하는 KBO 리그 구단입니다.");
     assert.equal(calls.genericLlm, 1);
+  }
+  {
+    const { deps, calls } = makeDeps();
+    const result = await answerQuestion("record", "김도영 이적 후 타율", deps);
+    assert.equal(result.source, "scope_guide");
+    assert.match(result.answer, /이적일 이후/);
+    assert.equal(calls.genericLlm, 0);
+    // The real record route exits upstream. Isolate classifier precedence with
+    // the same lexical match and vary only the independently resolved intent.
+    const reason = "김도영 이적 이유";
+    const player = resolveNamedPlayerCandidate(reason, players);
+    if (!player) throw new Error("transfer fixture player missing");
+    const record = resolveSeasonRecordIntentFor("김도영 이적 후 타율", players);
+    assert.equal(record.kind, "query");
+    assert.equal(asksTransferReason(reason, player, "none", false), true);
+    assert.equal(asksTransferReason(reason, player, record.kind, false), false, "record intent wins");
+    assert.equal(asksTransferReason(reason, player, "none", true), false, "definition wins");
+    const draft = "김도영이 왜 LG에 입단했어";
+    assert.equal(asksTransferReason(draft, player, "none", false), true);
+    assert.equal((await answerQuestion("draft", draft, deps)).source, "kbo_structured");
+    assert.equal(calls.genericLlm, 0);
   }
   assert.ok(players.length > 0, "실제 로스터 loader 가 선수를 돌려줘야 한다");
 
