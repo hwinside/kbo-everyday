@@ -1896,6 +1896,45 @@ const TEAM_ALIASES: ReadonlyArray<{
 ];
 const TEAM_WORDS = TEAM_ALIASES.flatMap(({ shorts, nicks }) => [...shorts, ...nicks]);
 
+const TRANSFER_TEAMS = TEAM_ALIASES.flatMap(({ shorts, nicks }) => [
+  ...shorts.flatMap(short => nicks.map(nick => short + nick)), ...shorts, ...nicks,
+]);
+
+// Only a complete, single-player motive request. Structured intent takes priority
+// even if the surface wording alone would match (e.g. a contextual classifier).
+export function asksTransferReason(
+  question: string, player: RagPlayerCandidate,
+  recordKind: ReturnType<typeof resolveSeasonRecordIntent>["kind"], isDefinition: boolean,
+): boolean {
+  if (recordKind !== "none" || isDefinition) return false;
+  const text = question.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/[?!.~]+$/u, "");
+  const name = player.name.normalize("NFKC").toLowerCase();
+  if (!text.includes(name) || /[@#]/u.test(text)) return false;
+  const request = text.replace(name, "@").replace(/어째서|무슨이유로|뭐때문에|무엇때문에/gu, "왜");
+  const team = TRANSFER_TEAMS.find(word => request.includes(word));
+  const pattern = team ? request.replace(team, "#") : request;
+  // Accept 왜 before the subject, around the destination, or after the action noun.
+  // The 이 of 이적 is not a subject particle when spaces have been stripped.
+  const parts = /^왜?@(?:선수)?(?:이(?!적)|[가은는의])?왜?(?:fa로?왜?)?(#(?:으로|로|와|과|이?랑|하고|에|을|를)?)?왜?(.+)$/u.exec(pattern);
+  if (!parts) return false;
+  const why = pattern.match(/왜/gu)?.length ?? 0;
+
+  // Going somewhere is not a transfer without a club (e.g. going to the minors).
+  if (!parts[1] && /^(?:갔|간)/u.test(parts[2])) return false;
+  const action = parts[2].replace(/^재계약안하고(?=이적)/u, "");
+  if (why === 1) {
+    const verb = /^((?:이적|입단|(?:다년|재)?계약|트레이드|방출)[을를은는]?왜?(?:했|한|함|됐|된)|팀[을은]?왜?(?:옮겼|옮긴)|떠났|떠난|갔|간)(.*)$/u.exec(action);
+    if (!verb) return false;
+    const [, stem, ending] = verb;
+    if (stem.endsWith("함")) return ending === "";
+    if (/(?:한|된|옮긴|떠난|간)$/u.test(stem)) {
+      return /^(?:거야|건가요|거예요|거지)$/u.test(ending);
+    }
+    return /^(?:어|지|죠|니|냐|나요|습니까|을까|대|음|는지(?:좀)?(?:알려줘|설명해줘|알려주세요)?)요?$/u.test(ending);
+  }
+  return why === 0 && /^(?:(?:이적|입단|(?:다년|재)?계약|트레이드|방출)(?:한|된)?|팀을?옮긴|떠난|간)(?:이유|사유|배경|까닭)[이가은는을를]?(?:좀)?(?:뭐야|뭐예요|뭔가요|궁금해요?|알려줘요?|설명해줘요?|알려주세요|설명해주세요)?$/u.test(action);
+}
+
 /**
  * `<X> <지표>` 에서 `<X>` 자리에 오지만 **자기 자신이 엔티티가 아니고 앞서 지명된
  * 구단을 가리키는** 대용어.
@@ -7416,6 +7455,13 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       await deps.log({ userId, question, questionNorm, matchPath: "unsure", answer: UNCLEAR_ANSWER, inputTokens: null, outputTokens: null });
       return { status: 200, answer: UNCLEAR_ANSWER, source: "unsure", remaining };
     }
+  }
+
+  // Only after news, team and player documents yield. A roster alone cannot establish motive.
+  if (injuryPlayer && asksTransferReason(question, injuryPlayer, recordIntent.kind, !!statDefinition)) {
+    const answer = "현재 소속만으로는 이적이나 계약이 실제로 있었는지, 왜 그런 결정을 했는지 확인할 수 없어요. 해당 시점의 구단 발표로 사실을, 선수나 구단의 인터뷰로 이유를 확인해 주세요.";
+    await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
+    return { status: 200, answer, source: "history_hold", remaining };
   }
 
   // ③ 동일질문 캐시 (토큰 0). 맥락 의존 질문은 global 캐시를 read도 write도 하지 않는다
