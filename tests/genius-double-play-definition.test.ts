@@ -31,6 +31,21 @@ test('standalone notation resolves in fielding order without search or generatio
   assert.deepEqual(h.calls, []);
 });
 
+test('why a play is called by its numbers explains the scoring convention, not its history', async () => {
+  const h = harness();
+  for (const [q, order] of [['왜 5-4-3이라고 부르나요?', '3루수 → 2루수 → 1루수'], ['야구에서 왜 4–6–3이라 불러?', '2루수 → 유격수 → 1루수']]) {
+    const result = await h.ask(q);
+    assert.equal(result.source, 'dictionary');
+    assert.ok(result.answer.includes(order));
+    assert.match(result.answer, /수비.*번호/);
+    assert.doesNotMatch(result.answer, /최초|유래|병살/);
+  }
+  assert.deepEqual(h.calls, []);
+  for (const q of ['왜 5-4-3이라고 부르기 시작했나요?', '왜 5-4-3이라고 불러야 해?', '왜 5-4-3이라고 부르나요? 누가 정했어?', '왜 5-4-3으로 던져?', '왜 5-5-3이라고 불러?', '선수를 왜 5-4-3이라고 불러?']) {
+    assert.notEqual((await h.ask(q)).source, 'dictionary', q);
+  }
+});
+
 test('scores, stats, dates, quantities, malformed, negative and compound questions do not shortcut', async () => {
   const h = harness();
   for (const q of ['6-4-3 주식 뜻', '6-4-3 이번 뜻', '6-6-3 뜻', '6-4-4', '6–4–3 어제 나왔나요?', '더블플레이 6-4-3 누가 했죠?', '전술 6-4-3 설명', '6-4-3 말고 4-6-3', '6-4-3 뜻과 확률', '6-4-3 스코어 뭐야?', '2026-4-3 뜻', '김선수 6-4-3 기록 알려줘', '6-4-3 몇 번?', '6-4-3 뜻 말고', '6-4-3이 뭐야? 최다는?', '6-4 뜻', '0-4-3 뜻', '6--4-3 뜻', '6-4-3-2 뜻', '6-4-3 병살이 아니야?', '6-4-3 뜻 2개 알려줘']) {

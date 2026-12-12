@@ -42,8 +42,15 @@ export function fieldingNotationDefinition(question: string): string | null {
   // Only strip the explicit domain prefix before a notation, not an isolated '용어'.
   const before = question.slice(0, match.index).replace(/^\s*야구\s+용어\s*$/u, '');
   const after = question.slice(match.index + match[0].length);
-  if (!asksMeaning(`${before} ${after}`)) return null;
+  // Explain the scoring convention only for a complete naming question.
+  // Keep historical, tactical and multi-clause requests on their existing paths.
+  const asksNaming = /^(?:야구에서\s*)?왜$/u.test(before.trim()) &&
+    /^이?라(?:고)?\s*(?:불러요?|부르(?:나요|니|냐|죠|지|는\s*거(?:야|예요)))\s*[?？.!~]*$/u.test(after.trim());
+  if (!asksNaming && !asksMeaning(`${before} ${after}`)) return null;
   const order = match.slice(1).map(digit => positions[Number(digit)]).join(' → ');
+  if (asksNaming) {
+    return `수비 위치마다 정해진 번호가 있어서 공을 처리한 순서대로 번호를 이어 적습니다. 따라서 ${match.slice(1).join('-')} 기록은 ${order} 순서로 공이 이어졌다는 뜻입니다.`;
+  }
   return `${order} 순서로 공이 이어졌다는 수비 기록 표기입니다.` +
     (/병살|더블\s*플레이/u.test(question) ? ' 병살타에서는 이 수비로 두 명이 아웃됩니다.' : ' 숫자는 각 수비수의 포지션을 나타냅니다.');
 }
