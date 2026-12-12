@@ -31,6 +31,57 @@ test('standalone notation resolves in fielding order without search or generatio
   assert.deepEqual(h.calls, []);
 });
 
+test('why a play is called by its numbers explains the scoring convention, not its history', async () => {
+  const h = harness();
+  for (const [q, order] of [['왜 5-4-3이라고 부르나요?', '3루수 → 2루수 → 1루수'], ['야구에서 왜 4–6–3이라 불러?', '2루수 → 유격수 → 1루수']]) {
+    const result = await h.ask(q);
+    assert.equal(result.source, 'dictionary');
+    assert.ok(result.answer.includes(order));
+    assert.match(result.answer, /수비.*번호/);
+    assert.doesNotMatch(result.answer, /최초|유래|병살/);
+  }
+  assert.deepEqual(h.calls, []);
+  for (const q of ['왜 5-4-3이라고 부르기 시작했나요?', '왜 5-4-3이라고 불러야 해?', '왜 5-4-3이라고 부르나요? 누가 정했어?', '왜 5-4-3으로 던져?', '왜 5-5-3이라고 불러?', '선수를 왜 5-4-3이라고 불러?']) {
+    assert.notEqual((await h.ask(q)).source, 'dictionary', q);
+  }
+});
+
+test('notation reason accepts naming and writing predicates in either question order', async () => {
+  const h = harness();
+  for (const q of [
+    ...['해', '하는 거야', '하나요', '함', '부르는 건가요', '부르는데', '부를까', '부릅니까', '불리나요', '적어', '표기하나요', '쓰나요'].map(v => `왜 5-4-3이라고 ${v}?`),
+    '5-4-3은 왜 그렇게 불러', '5-4-3이라고 왜 불러', '5-4-3이라고 부르는 이유가 뭐야',
+    '5-4-3이라고 하는 이유', '근데 왜 5-4-3이라고 불러', '왜 5-4-3 병살이라고 불러',
+    '병살을 왜 5-4-3이라고 불러', '왜 더블 플레이를 5-4-3이라고 불러',
+    '더블플레이를 왜 5-4-3이라고 하냐고', '왜 병살타를 5-4-3 병살타라고 부르냐고',
+    '5-4-3은 왜 5-4-3이야', '5-4-3은 왜 숫자야', '왜 5-4-3처럼 숫자로 써',
+    '왜 숫자로 5-4-3이라고 표기해', '5-4-3 왜 이렇게 써',
+  ]) {
+    const result = await h.ask(q);
+    assert.equal(result.source, 'dictionary', q);
+    assert.match(result.answer, /수비 위치마다.*번호.*처리한 순서.*3루수 → 2루수 → 1루수/, q);
+  }
+  assert.deepEqual(h.calls, []);
+});
+
+test('notation reason rejects intervening subjects immediately after the number', async () => {
+  for (const q of ['왜 5-4-3 스코어라고 불러', '왜 5-4-3스코어라고 불러', '왜 5-4-30이라고 불러', '5-4-3은 왜 6-4-3이야']) {
+    assert.notEqual((await harness().ask(q)).source, 'dictionary', q);
+  }
+});
+
+for (const v of ['불러줘', '불러서', '부르냐고', '불러 말아', '적어서', '표기해줘']) {
+  test(`naming verb must consume its complete ending: ${v}`, async () => {
+    assert.notEqual((await harness().ask(`왜 5-4-3이라고 ${v}`)).source, 'dictionary', v);
+  });
+}
+
+test('a generic action without a quoted name does not imply notation', async () => {
+  for (const q of ['5-4-3은 왜 그렇게 해?', '5-4-3은 왜 이렇게 하나요?', '왜 5-4-3이야?', '5-4-3 병살인데 왜 5-4-3 더블플레이야?']) {
+    assert.notEqual((await harness().ask(q)).source, 'dictionary', q);
+  }
+});
+
 test('scores, stats, dates, quantities, malformed, negative and compound questions do not shortcut', async () => {
   const h = harness();
   for (const q of ['6-4-3 주식 뜻', '6-4-3 이번 뜻', '6-6-3 뜻', '6-4-4', '6–4–3 어제 나왔나요?', '더블플레이 6-4-3 누가 했죠?', '전술 6-4-3 설명', '6-4-3 말고 4-6-3', '6-4-3 뜻과 확률', '6-4-3 스코어 뭐야?', '2026-4-3 뜻', '김선수 6-4-3 기록 알려줘', '6-4-3 몇 번?', '6-4-3 뜻 말고', '6-4-3이 뭐야? 최다는?', '6-4 뜻', '0-4-3 뜻', '6--4-3 뜻', '6-4-3-2 뜻', '6-4-3 병살이 아니야?', '6-4-3 뜻 2개 알려줘']) {

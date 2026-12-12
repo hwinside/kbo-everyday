@@ -1,7 +1,9 @@
 const positions = ['', '투수', '포수', '1루수', '2루수', '3루수', '유격수', '좌익수', '중견수', '우익수'] as const;
 
 const notation = /([1-9])\s*[-‐‑‒–—−]\s*([1-9])\s*[-‐‑‒–—−]\s*([1-9])/u;
-const context = /야구(?:에서)?|더블\s*플레이|병살타?/gu;
+const domain = /야구(?:에서)?/u;
+const play = /더블\s*플레이|병살타?/u;
+const context = new RegExp(`${domain.source}|${play.source}`, 'gu');
 // Match a complete Korean word. Share inflections by grammatical role so a
 // new spelling of a definition request doesn't also admit unrelated compounds.
 // Nominals and question words share copula, sentence ending and politeness slots.
@@ -36,14 +38,62 @@ function asksMeaning(text: string): boolean {
     !/(?:말고|말아|아니|아닌|않|없|몇|언제|누구|누가|얼마|기록|확률|최다|스코어|오늘|어제|내일|는데|지만|[하라]고|뜻과|의미와)/u.test(rest);
 }
 
+// Keep the play as an object or part of the quoted label, never erase it
+// from an arbitrary clause. 야구에서 is a domain prefix, not a play.
+const playObject = `(?:${play.source})[을를은는]`;
+const domainPrefix = new RegExp(`^${domain.source}\\s*`, 'u');
+const reasonPrefix = new RegExp(`^(?:${playObject}\\s*왜|왜(?:\\s*${playObject})?)(?:\\s*숫자로)?$`, 'u');
+const quotedLabel = new RegExp(`^(?:(?:${play.source})\\s*)?이?라(?:고)?\\s*(.+)$`, 'u');
+const ending = '(?:나|니|냐|죠|지|는데|는\\s*(?:거(?:야|지|예요|에요)|건가|건지|걸까|거임))';
+const writingStem = '(?:쓰|적|표기하|기록하)';
+const namingStem = '(?:부르|불리)';
+const writingForm = '(?:써|적어|표기해|기록해|쓸까|적을까|표기할까|기록할까|씁니까|적습니까|표기합니까|기록합니까)';
+const writingVerb = new RegExp(`^(?:${writingForm}|${writingStem}${ending})요?$`, 'u');
+const namingVerb = new RegExp(`^(?:불러|불려|부를까|불릴까|부릅니까|불립니까|${namingStem}${ending})요?$`, 'u');
+// 하다 by itself can ask about tactics. Only accept it after a quoted label.
+const quotedVerb = new RegExp(`^(?:해|함|할까|합니까|하${ending})요?$`, 'u');
+const reasonNoun = new RegExp(`^(?:${namingStem}|${writingStem}|하)는\\s*이유(?:가|는)?(?:\\s*(?:뭐|무엇|뭔)${nominalTail})?$`, 'u');
+
+function asksNotationReason(before: string, after: string, digits: string[]): boolean {
+  const prefix = before.trim().replace(/^(?:근데|그런데|그럼|그러면)\s*[,，]?\s*/u, '').replace(domainPrefix, '');
+  const tail = after.trim().replace(/[?？.!~]+$/u, '').trim();
+  const whyFirst = reasonPrefix.test(prefix);
+  const quoted = quotedLabel.exec(tail);
+  if (quoted) {
+    const verb = quoted[1];
+    if (!prefix && reasonNoun.test(verb)) return true;
+    // A reported ending alone can be a fragment; require an explicit object.
+    if (whyFirst && /[을를]/u.test(prefix) && /^(?:부르|하)냐고요?$/u.test(verb)) return true;
+    if (!whyFirst && (prefix || !/^왜/u.test(verb))) return false;
+    const predicate = whyFirst ? verb : verb.replace(/^왜\s*/u, '');
+    return namingVerb.test(predicate) || writingVerb.test(predicate) || quotedVerb.test(predicate);
+  }
+  if (whyFirst) return writingVerb.test(/^처럼\s*숫자로\s*(.+)$/u.exec(tail)?.[1] ?? '');
+  if (prefix) return false;
+  const topic = /^(?:은|는|이|가)?\s*왜\s*(.+)$/u.exec(tail)?.[1];
+  if (!topic) return false;
+  const repeat = notation.exec(topic);
+  if (repeat) return repeat.index === 0 && digits.every((d, i) => d === repeat[i + 1]) &&
+    /^(?:이야|인가요|죠|이죠)$/u.test(topic.slice(repeat[0].length));
+  if (/^숫자(?:야|인가요|죠|예요)$/u.test(topic)) return true;
+  const manner = /^(그렇게|이렇게|숫자로)\s*(.+)$/u.exec(topic);
+  return !!manner && (writingVerb.test(manner[2]) || (manner[1] !== '숫자로' && namingVerb.test(manner[2])));
+}
+
 export function fieldingNotationDefinition(question: string): string | null {
   const match = notation.exec(question);
   if (!match || match[1] === match[2] || match[2] === match[3]) return null;
   // Only strip the explicit domain prefix before a notation, not an isolated '용어'.
   const before = question.slice(0, match.index).replace(/^\s*야구\s+용어\s*$/u, '');
   const after = question.slice(match.index + match[0].length);
-  if (!asksMeaning(`${before} ${after}`)) return null;
+  // Explain the scoring convention only for a complete naming question.
+  // Keep historical, tactical and multi-clause requests on their existing paths.
+  const reason = asksNotationReason(before, after, match.slice(1));
+  if (!reason && !asksMeaning(`${before} ${after}`)) return null;
   const order = match.slice(1).map(digit => positions[Number(digit)]).join(' → ');
+  if (reason) {
+    return `수비 위치마다 정해진 번호가 있어서 공을 처리한 순서대로 번호를 이어 적습니다. 따라서 ${match.slice(1).join('-')} 기록은 ${order} 순서로 공이 이어졌다는 뜻입니다.`;
+  }
   return `${order} 순서로 공이 이어졌다는 수비 기록 표기입니다.` +
     (/병살|더블\s*플레이/u.test(question) ? ' 병살타에서는 이 수비로 두 명이 아웃됩니다.' : ' 숫자는 각 수비수의 포지션을 나타냅니다.');
 }
