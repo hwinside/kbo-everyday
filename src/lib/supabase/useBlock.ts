@@ -173,7 +173,7 @@ export function useBlockedIds() {
       for (let offset = 0; ; offset += 100) {
         // query-guard: bounded-page -- unique per blocker, stop on first short page.
         const {data, error} = await supabase.from("user_blocks").select("blocked_id")
-          .eq("blocker_id", uid).order("blocked_id").range(offset, offset + 99);
+          .eq("blocker_id", uid).order("blocker_id").order("blocked_id").range(offset, offset + 99);
         if (seq !== request.current) return;
         if (error || !data) throw new Error("block_lookup");
         for (const item of data) ids.add(item.blocked_id);
