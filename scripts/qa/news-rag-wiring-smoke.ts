@@ -291,7 +291,11 @@ async function run(): Promise<void> {
     assert.equal(asksTransferReason(reason, player, "none", true), false, "definition wins");
     const draft = "김도영이 왜 LG에 입단했어";
     assert.equal(asksTransferReason(draft, player, "none", false), true);
-    assert.equal((await answerQuestion("draft", draft, deps)).source, "kbo_structured");
+    const motive = await answerQuestion("draft", draft, deps);
+    assert.equal(motive.source, "history_hold");
+    assert.match(motive.answer, /입단 이유.*본인 인터뷰.*구단 발표/);
+    assert.equal((await answerQuestion("date", "김도영 언제 입단했어", deps)).source, "kbo_structured");
+    assert.equal(calls.playerLlm, 0);
     assert.equal(calls.genericLlm, 0);
   }
   assert.ok(players.length > 0, "실제 로스터 loader 가 선수를 돌려줘야 한다");
