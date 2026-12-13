@@ -38,18 +38,20 @@ for (const question of ["이해가 안돼… 예를 들어줘", "그니까 어�
 }
 assert.equal(renderRagHold({ kind: "insufficient", reason: "numeric_claim_ungrounded" }), RAG_NEUTRAL_HOLD);
 assert.doesNotMatch(RAG_NUMBER_HOLD, /필요한|질문하신|자료가 없/);
-async function run(path: "official" | "team", question: string, raw: string, expected: string, reason: string, evidence: RagEvidence[] = [official]) {
+async function run(path: "official" | "team" | "player", question: string, raw: string, expected: string, reason: string, evidence: RagEvidence[] = [official]) {
   let stored: LlmResult | null = null;
   let calls = 0;
   let lastLog: Parameters<QaDeps["log"]>[0] | undefined;
   const provider = async () => { calls++; return { text: raw, inputTokens: 7, outputTokens: 3 }; };
   const deps: QaDeps = {
     enableTeamRag: true, now: () => Date.parse("2026-09-30T09:00:00Z"),
-    loadGlossary: async () => [], loadPlayers: async () => [],
+    loadGlossary: async () => [], enablePlayerRag: path === "player",
+    loadPlayers: async () => path === "player" ? [{ name: "김도영", kboId: "52605", team: "KIA" }] : [],
     getCache: async () => null, setCache: async () => { throw new Error("hold must not cache"); },
     reserveDaily: async () => ({ allowed: true, remaining: 9 }),
     searchOfficialRag: async () => path === "official" ? evidence : [], callOfficialRagLlm: provider,
-    searchRag: async () => [team], callTeamRagLlm: provider,
+    searchRag: async candidate => candidate.entityType === "player" ? evidence : [team],
+    callTeamRagLlm: provider, callRagLlm: provider,
     callLlm: async () => { throw new Error("no second generic provider"); },
     getLlmState: async () => ({ started: Boolean(stored), result: stored, ownerActive: false }),
     acquireLlmStart: async () => true, storeLlm: async (value) => { stored = value; },
@@ -100,6 +102,11 @@ async function run(path: "official" | "team", question: string, raw: string, exp
   }
 }
 async function main() {
+  const player: RagEvidence = { ...team, pageTitle: "김도영", sectionPath: "선수 소개",
+    canonicalUrl: "https://namu.wiki/w/김도영", sourceKind: "namu_document",
+    content: "김도영은 내야수입니다. 김도영의 수비와 주루에 대한 선수 소개 문서입니다." };
+  await run("player", "김도영 이적 이유 알려줘", JSON.stringify({ status: "INSUFFICIENT" }), RAG_NEUTRAL_HOLD, "model_insufficient", [player]);
+  await run("player", "김도영 이적 이유 알려줘", "not-json", RAG_RESPONSE_HOLD, "malformed_json", [player]);
   // Actual independent #1643 model output: a standings year was emitted as
   // calendar metadata although the answer contained no schedule date.
   const input = fixture.events.find(event => event.kind === "official-model-input")!;

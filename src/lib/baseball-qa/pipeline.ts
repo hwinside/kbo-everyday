@@ -5077,19 +5077,6 @@ async function answerPlayerDescriptiveQuestion(
   deps: QaDeps,
   extras: RagLlmExtras = {},
 ): Promise<QaResult | null> {
-  // ⚠️ 소비한 토큰은 **반드시 기록한다** (삼순 2026-08-14). 종전에는 null 고정이라
-  // RAG LLM 호출 뒤 검증 탈락 건이 "토큰 0" 으로 남아 이번 tone 폐기 결함을 숨겼다.
-  const failClose = async (
-    consumed?: LlmResult | null,
-    observation?: ReturnType<typeof ragObservation> | null,
-  ): Promise<QaResult> => {
-    await deps.log({
-      userId, question, questionNorm, matchPath: "unsure", answer: UNCLEAR_ANSWER,
-      inputTokens: consumed?.inputTokens ?? null, outputTokens: consumed?.outputTokens ?? null,
-      ...(observation ?? {}),
-    });
-    return { status: 200, answer: UNCLEAR_ANSWER, source: "unsure", remaining };
-  };
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
     return { status: 200, answer: SYSTEM_ERROR_ANSWER, source: "error", remaining };
@@ -5198,12 +5185,16 @@ async function answerPlayerDescriptiveQuestion(
     // 저장 실패는 throw 전파 — 재처리는 ambiguous 경로로 fail-close 되어 재호출이 없다.
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다(toneCompliant 와 같은 축).
-    if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
-      answer: UNCLEAR_ANSWER, source: "unsure", ...ragObservation("player", question, validated),
-    }, llm));
-    // 폐기 사유를 남긴다 — 이게 없으면 `unsure` 를 만든 게 숫자 가드인지 JSON 깨짐인지
-    // 구분되지 않아 "숫자 금지가 얼마나 손해인가" 를 분모부터 만들 수 없다(2026-08-16).
-    return failClose(llm, ragObservation("player", question, validated));
+    // 선수 문서 답변 검증 실패는 질문 이해 실패가 아니다. 재생·로그·즉시 응답을 맞춘다.
+    const answer = renderRagHold(validated);
+    const observation = ragObservation("player", question, validated);
+    if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({ answer, source: "unsure", ...observation }, llm));
+    // 검증 탈락해도 이미 소비한 토큰과 폐기 사유를 남긴다.
+    await deps.log({
+      userId, question, questionNorm, matchPath: "unsure", answer,
+      inputTokens: llm.inputTokens ?? null, outputTokens: llm.outputTokens ?? null, ...observation,
+    });
+    return { status: 200, answer, source: "unsure", remaining };
   }
   const answer = composeRagAnswer(validated.answer, evidence[0]);
   // 본문에는 표시명만 들어간다. 링크는 payload 로 실어 클라가 그 문구에 앵커를 씌운다.
