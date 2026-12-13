@@ -7397,6 +7397,13 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     //
     //   공식값이 없으면 **지어내지 않고** 구체적으로 없다고 말한다(fail-close).
     if (isDraftQuestion(question)) {
+      // 지명 정보는 입단 동기의 근거가 아니다. 앞선 기사·구단 답은 유지하고
+      // 기존 즉답 경로에서 별도의 검색이나 모델 호출을 추가하지 않는다.
+      if (asksTransferReason(question, playerCandidate, recordIntent.kind, !!statDefinition)) {
+        const answer = "신인 지명 기록만으로는 입단 이유를 알 수 없어요. 선수가 그 팀을 선택한 이유는 본인 인터뷰에서, 구단이 영입한 이유는 구단 발표에서 확인해 주세요.";
+        await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
+        return { status: 200, answer, source: "history_hold", remaining };
+      }
       const rosterPlayer = players.find((player) => player.kboId === playerCandidate.entityId);
       const raw = rosterPlayer?.draft;
       const draft = parseDraftLabel(raw, deps.now ? new Date(deps.now()) : new Date());
