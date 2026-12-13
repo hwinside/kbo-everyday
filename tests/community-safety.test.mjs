@@ -12,6 +12,11 @@ test('category, photo-only, old clients, home choice', () => {
   const text = topicText('오늘도 반가워요', 'daily');
   assert.equal(text,'#자유이야기 오늘도 반가워요');
   assert.equal(topicText(text,'daily'),text);
+  const repeated = '#자유이야기 #자유이야기\n#자유이야기 안녕';
+  assert.equal(topicText(repeated,'baseball'),'안녕');
+  assert.equal(topicText(repeated,'daily'),'#자유이야기 안녕');
+  assert.equal(topicText('#자유이야기 #자유이야기','baseball'),'');
+  assert.equal(topicText('#자유이야기꾼','baseball'),'#자유이야기꾼');
   assert.equal(topicText(text,'baseball'),'오늘도 반가워요');
   assert.equal(inTopic(text,'baseball'),false);
   assert.equal(inTopic(text,'all'),true);

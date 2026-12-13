@@ -2,7 +2,15 @@
 set -eu
 export LC_ALL=C
 cd "$(dirname "$0")/.."
-d=$(mktemp -d "${TMPDIR:?}/review.XXXXXX")
+# Standard Ubuntu runners ship server tools outside PATH. Never skip the SQL suite.
+if ! command -v initdb >/dev/null; then
+  for bin in /usr/lib/postgresql/*/bin /opt/homebrew/opt/postgresql@17/bin; do
+    if [ -x "$bin/initdb" ]; then PATH="$bin:$PATH"; fi
+  done
+fi
+export PATH
+command -v initdb >/dev/null || { echo "PostgreSQL server tools required" >&2; exit 1; }
+d=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:?}}/review.XXXXXX")
 initdb -D "$d/db" -E UTF8 --no-locale -A trust >/dev/null
 pg_ctl -D "$d/db" -o "-c listen_addresses='' -k $d" -l "$d/log" -w start >/dev/null
 trap 'pg_ctl -D "$d/db" -m fast -w stop >/dev/null' EXIT

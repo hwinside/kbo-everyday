@@ -5,7 +5,7 @@ export function blockState(user: string | undefined, loadedFor: string | undefin
   if (user !== loadedFor) return "waiting";
   return ids.has(author) ? "hidden" : "visible";
 }
-const marker = /^#자유이야기(?:\s+|$)/u;
+const marker = /^(?:#자유이야기(?:\s+|$))+/u;
 
 // Visible, editable label compatible with existing search, post detail and older clients.
 export function topicText(text: string, topic: Topic) {
