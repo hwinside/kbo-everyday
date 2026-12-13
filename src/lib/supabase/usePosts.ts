@@ -7,6 +7,7 @@ import { teamSlugsForPlayerTags } from "@/lib/utils/player-roster";
 import { checkObjectionableContent } from "@/lib/moderation/content-filter";
 
 export interface Post {
+  is_daily?: boolean;
   id: number;
   author_id: string;
   board_type: string;

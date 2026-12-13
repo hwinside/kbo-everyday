@@ -1,7 +1,5 @@
 "use client";
 
-import { TopicPicker } from "./Topics";
-import { type Topic, topicText } from "@/lib/community/topics";
 
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -12,6 +10,7 @@ import { createPost, uploadImages, uploadVideos, computeImageHashes } from "@/li
 import dynamic from "next/dynamic";
 import GamePicker, { type PickedGame } from "./GamePicker";
 import PlayerTagger from "./PlayerTagger";
+import { BoardRule } from "./Topics";
 import TeamTagger from "./TeamTagger";
 import { hasRequiredTeamTag, isAllTeamsSelected } from "@/lib/utils/post-scope";
 import { useAllTeamsScopeConfirm } from "./useAllTeamsScopeConfirm";
@@ -74,8 +73,8 @@ export default function WritePhotoPost({
   const [hashtags, setHashtags] = useState<string[]>([]);
   // 게시글은 **명시적 team_tags 1개 이상** 필수(하린아빠 2026-08-06 / 삼순 정정).
   // 선수 태그의 소속팀은 이 필수조건을 대신하지 않는다.
-  const hasTeamScope = hasRequiredTeamTag(teamSlugs);
-  const [topic, setTopic] = useState<Topic>("baseball");
+  const daily = boardType === "free" && boardId === "daily";
+  const hasTeamScope = daily || hasRequiredTeamTag(teamSlugs);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -239,10 +238,10 @@ export default function WritePhotoPost({
   async function handleSubmit() {
     if (media.length === 0 || submittingRef.current) return;
     // 최소 1팀 태그 — 버튼 disabled 우회 방어.
-    if (!hasRequiredTeamTag(teamSlugs)) return;
+    if (!daily && !hasRequiredTeamTag(teamSlugs)) return;
 
     // 전체공개(10구단 전부 선택) 시도 → 확인창. 예=그대로 등록 / 아니요=초안 유지 + 최애팀 1개 축소.
-    if (isAllTeamsSelected(teamSlugs)) {
+    if (!daily && isAllTeamsSelected(teamSlugs)) {
       const yes = await confirmAllTeamsScope();
       if (!yes) {
         if (favoriteSlug) setTeamSlugs([favoriteSlug]);
@@ -288,14 +287,14 @@ export default function WritePhotoPost({
         boardType,
         boardId,
         title: "",
-        content: topicText(caption, topic),
+        content: caption.trim(),
         imageUrls,
         videoUrls,
         imageHashes,
         contentType: "photo",
         gameId: selectedGame?.id,
-        teamTags: teamSlugs,
-        playerTags: selectedPlayers.map((p) => formatPlayerTag(p.kboId, p.name)),
+        teamTags: daily ? [] : teamSlugs,
+        playerTags: daily ? [] : selectedPlayers.map((p) => formatPlayerTag(p.kboId, p.name)),
         hashtags: hashtags,
       });
 
@@ -320,7 +319,6 @@ export default function WritePhotoPost({
   function resetState() {
     setStep(1);
     setCaption("");
-    setTopic("baseball");
     media.forEach((m) => URL.revokeObjectURL(m.preview));
     setMedia([]);
     setSelectedGame(null);
@@ -377,14 +375,14 @@ export default function WritePhotoPost({
             </AnimatePresence>
             {/* Header */}
             <div
-              className="flex items-center justify-between px-4 py-2"
+              className="sticky top-0 z-10 flex items-center justify-between bg-bg-primary px-4 py-2"
               style={{ paddingTop: "max(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)), 12px)" }}
             >
               <button onClick={step === 1 ? handleClose : undefined} className="flex items-center gap-0.5 text-text-secondary p-1">
                 {step === 1 ? <X size={24} /> : <div className="w-6" />}
               </button>
               <h2 className="text-lg font-semibold text-text-primary">
-                사진글 작성
+                {daily ? "비야구 게시판" : "야구 게시판"} · 사진글
               </h2>
               <div className="w-10" />
             </div>
@@ -401,6 +399,7 @@ export default function WritePhotoPost({
               ))}
             </div>
 
+            <div className="px-5 pb-3"><BoardRule daily={daily} /></div>
             {/* Step content */}
             <div className="flex-1 px-5 flex flex-col">
               <AnimatePresence mode="wait">
@@ -545,7 +544,6 @@ export default function WritePhotoPost({
                     {/* Body text */}
                     <div>
                       <p className="text-sm font-medium text-text-secondary mb-2">본문</p>
-                      <TopicPicker value={topic} change={setTopic} disabled={submitting} />
                       <textarea
                         placeholder="사진에 대해 적어보세요"
                         value={caption}
@@ -555,7 +553,7 @@ export default function WritePhotoPost({
                       />
                     </div>
 
-                    {/* Game picker */}
+                    {!daily && <>
                     <GamePicker
                       selectedGameId={selectedGame?.id ?? null}
                       onSelect={setSelectedGame}
@@ -577,6 +575,7 @@ export default function WritePhotoPost({
                       onToggle={handlePlayerToggle}
                     />
 
+                    </>}
                     {/* Hashtag input */}
                     <HashtagInput
                       autoTags={autoTags}

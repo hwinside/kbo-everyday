@@ -57,6 +57,7 @@ export type FeedFilterQuery<Q> = {
  *  - all   : board_type in [team, player, free, poll] — 투표글 포함(S3).
  */
 export function applyBoardFilter<Q extends FeedFilterQuery<Q>>(query: Q, board: FeedBoard): Q {
+  query = query.eq("is_daily", board.kind === "daily");
   if (board.kind === "team") {
     return query.or(buildTeamFeedOrParts(board.teamId, kboIdsForTeamSlug(board.teamId)).join(","));
   }
@@ -111,8 +112,10 @@ export function useUnifiedFeed(
   pageSize = 20,
   restore?: FeedRestoreOptions,
 ) {
-  const { user } = useAuth();
-  const { blockedIds } = useBlockedIds();
+  const { user, loading: authLoading } = useAuth();
+  const { blockedIds, loadedFor, failed, refresh: refreshBlocks } = useBlockedIds();
+  const waitingForBlocks = authLoading || (!!user && loadedFor !== user.id);
+  const blockFailure = !!user && failed;
   const [posts, setPosts] = useState<Post[]>([]);
   const [likedIds, setLikedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -166,7 +169,7 @@ export function useUnifiedFeed(
       }
       // query-guard: bounded -- id desc keyset(.lt("id",cursor)) + .limit(pageSize). board_type 목록에
       // 'poll' 추가(S3)는 필터 확장일 뿐 페이지 경계 불변(성장 무한 아님).
-      let query = supabase.from("posts").select(FEED_SELECT).neq("is_hidden", true);
+      let query = supabase.from("posts").select(`${FEED_SELECT}, is_daily`).neq("is_hidden", true);
       // 태그 기반 조회(V3): 팀탭 = "LG가 태그되거나 LG선수가 태그된 모든 글".
       // team_tags 만 보면 레거시·움짤콜렉터 글(board_type='player'/'team' + board_id, team_tags 빈 값)이
       // 누락되므로 3가지를 OR 로 묶는다:
@@ -178,7 +181,8 @@ export function useUnifiedFeed(
       if (cursor !== null) query = query.lt("id", cursor);
       // keyset = id desc 단일 컬럼. id가 BIGSERIAL(삽입=created_at 순 단조증가)이라
       // (created_at,id) 복합 keyset과 동일 순서이면서 tie-break 불필요 → 더 단순·견고. (의도적 선택)
-      const { data } = await query.order("id", { ascending: false }).limit(pageSize);
+      const { data, error } = await query.order("id", { ascending: false }).limit(pageSize);
+      if (error) throw error;
       const rows = (data ?? []).map((r) => mapFeedRow(r as Record<string, unknown>));
       return rows;
     },
@@ -399,17 +403,18 @@ export function useUnifiedFeed(
 
   return {
     // 차단한 유저의 글은 피드에서 즉시 제외(차단 시 useBlockedIds가 브로드캐스트로 갱신 → 재렌더로 사라짐).
-    posts: blockedIds.size ? posts.filter((p) => !blockedIds.has(p.author_id)) : posts,
+    posts: waitingForBlocks || blockFailure ? [] :
+      blockedIds.size ? posts.filter((p) => !blockedIds.has(p.author_id)) : posts,
     likedIds,
-    loading,
+    loading: loading || waitingForBlocks,
     loadingMore,
-    hasMore,
+    hasMore: !waitingForBlocks && !blockFailure && hasMore,
     loadMore,
     retryLoadMore,
-    reload,
+    reload: blockFailure ? refreshBlocks : reload,
     setPostLiked,
     /** 첫 페이지/새로고침 오류. 추가 페이지 실패는 loadMoreError로 분리. */
-    fetchError,
+    fetchError: blockFailure ? new Error("차단 목록을 불러오지 못했어요.") : fetchError,
     /** 추가 페이지 오류. 기존 목록·커서를 보존하고 명시적으로 재시도한다. */
     loadMoreError,
     /** 피드 식별자 — 복원 상태 저장 키. */

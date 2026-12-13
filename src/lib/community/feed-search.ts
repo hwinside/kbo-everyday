@@ -22,6 +22,7 @@ export function normalizeSearchQuery(raw: string | null | undefined): string | n
 
 /** 피드가 바라보는 보드 컨텍스트. 전체글/팀/선수가 같은 훅을 source만 바꿔 재사용. `all.q` = 전체글 검색어. */
 export type FeedBoard =
+  | { kind: "daily" }
   | { kind: "all"; q?: string | null }
   | { kind: "team"; teamId: string }
   | { kind: "player"; kboId: string };
@@ -33,6 +34,7 @@ export type FeedBoard =
  */
 export function feedKeyFor(board: FeedBoard): string {
   switch (board.kind) {
+    case "daily": return "daily";
     case "team":
       return `team:${board.teamId}`;
     case "player":

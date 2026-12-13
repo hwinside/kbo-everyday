@@ -22,6 +22,7 @@ export interface CommunityProfilePost {
   title: string;
   board_type: string;
   board_id: string;
+  is_daily?: boolean;
   like_count: number;
   comment_count: number;
   created_at: string;
