@@ -156,6 +156,7 @@ check("질문에 실제로 답한 경로는 unavailable 로 분류되지 않는�
     // 최근 기사 RAG. 역시 `composeRagAnswer(...)` 결과라 분류는 같다.
     // 경로를 나눈 이유는 근거 수명(30일)이 달라 감사 축을 분리해야 하기 때문이다(2026-08-08).
     ["news_rag", "generated"],
+    ["unsure", "canned"],          // 선수 문서 검증 탈락 시 renderRagHold의 고정 안내
     ["history_hold", "canned"],    // 기록집 검증 실패의 고정 근거부족 안내
     ["scope_guide", "canned"],      // 근거부족 정형 안내
     ["blocked", "canned"],         // UNSUPPORTED_SEASON/UNTRUSTED_METRIC 삼항식
