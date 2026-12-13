@@ -23,7 +23,8 @@ DECLARE
 BEGIN
   -- New posts never derive their board from user-provided prose.
   NEW.is_daily := coalesce((NEW.board_type='free' and NEW.board_id='daily') or
-    (NEW.board_type='poll' and NEW.board_id='poll' and current_setting('kbo.daily_poll',true)='1'),false);
+    (NEW.board_type='poll' and NEW.board_id='poll' and current_setting('kbo.poll_write',true)='1'
+      and NEW.team_tags='[{"board":"daily"}]'::jsonb and NEW.player_tags='[]'::jsonb),false);
   IF NEW.is_daily THEN
     NEW.team_tags := '[]'::jsonb;
     NEW.player_tags := '[]'::jsonb;
@@ -140,9 +141,10 @@ create function public.create_daily_poll(p_author_id uuid, p_title text, p_conte
   p_allow_multiple boolean, p_closes_at timestamptz, p_options jsonb)
 returns bigint language sql volatile security invoker
 set search_path=pg_catalog,public,pg_temp
-set kbo.daily_poll='1'
 as $$
-  select public.create_poll(p_author_id,p_title,p_content,p_allow_multiple,p_closes_at,p_options,'[]'::jsonb,'[]'::jsonb);
+  -- The service-only wrapper passes a typed marker, never a user slug. The INSERT
+  -- trigger consumes it before storage. No custom function setting is required.
+  select public.create_poll(p_author_id,p_title,p_content,p_allow_multiple,p_closes_at,p_options,'[{"board":"daily"}]'::jsonb,'[]'::jsonb);
 $$;
 revoke all on function public.create_daily_poll(uuid,text,text,boolean,timestamptz,jsonb) from public,anon,authenticated;
 grant execute on function public.create_daily_poll(uuid,text,text,boolean,timestamptz,jsonb) to service_role;

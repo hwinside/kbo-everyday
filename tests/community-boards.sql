@@ -23,7 +23,7 @@ create policy fixture_writer on posts for insert to authenticated with check(tru
 \endif
 set role authenticated;
 insert into posts(id,board_type,board_id,team_tags,content,like_count) values
-(3,'free','daily','[]','오늘 점심',9),(4,'team','lg','["lg"]','야구',3),(5,'team','kt','["kt"]','다른팀',2);
+(3,'free','daily','["lg"]','오늘 점심',9),(4,'team','lg','["lg"]','야구',3),(5,'team','kt','["kt"]','다른팀',2);
 reset role;
 set role service_role;
 select create_daily_poll('00000000-0000-0000-0000-000000000001','점심','투표',false,now()+interval '1 day',
@@ -36,7 +36,10 @@ do $$begin
  begin insert into posts(id,board_type,board_id,team_tags) values(8,'free','general','[]'); raise exception 'baseball without tags'; exception when check_violation then null; end;
  assert (select not is_daily and board_id='general' and jsonb_array_length(team_tags)=10 from posts where id=90);
  assert not has_function_privilege('authenticated','public.create_daily_poll(uuid,text,text,boolean,timestamptz,jsonb)','execute');
- assert (select is_daily and content='투표' and team_tags='[]' from posts where id=6);
+ assert (select is_daily and team_tags='[]' and player_tags='[]' from posts where id=3), 'daily must clear submitted tags';
+ assert (select is_daily and content='투표' and team_tags='[]' and player_tags='[]' from posts where id=6);
+ assert not exists(select 1 from pg_proc p cross join lateral unnest(p.proconfig) cfg where p.oid='public.create_daily_poll(uuid,text,text,boolean,timestamptz,jsonb)'::regprocedure and cfg like 'kbo.%'), 'no custom function settings on hosted DB';
+ begin insert into posts(id,board_type,board_id,team_tags) values(9,'poll','poll','[]'); raise exception 'untagged regular poll'; exception when check_violation then null; end;
  assert (select array_agg(id order by id) from posts where is_daily)='{2,3,6,7}';
  assert (select array_agg(id) from home_board_latest_posts('lg',3))='{6,4,3}';
  assert (select array_agg(id) from home_board_latest_posts('lg',10,'{}','{}',(select created_at from posts where id=3),3))='{2,1}';
