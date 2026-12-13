@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generatedFrom": "633f74e2d39e9e83c1cde5c737df8fb763de4eeb",
+  "generatedFrom": "463a3f56345821fab64541e3da4ea111111b7393",
   "violations": {
     "0034fe9a6a6cff327c64": {
       "count": 1,
@@ -1309,13 +1309,6 @@
       "kind": "unbounded_growing_select",
       "file": "scripts/qa/ui-smoke-news-comment-report.mjs",
       "subject": "reports",
-      "detail": "add a bound, unique-key lookup, or query-guard annotation"
-    },
-    "f9c850d666dce24b2b86": {
-      "count": 1,
-      "kind": "unbounded_growing_select",
-      "file": "src/lib/supabase/useBlock.ts",
-      "subject": "user_blocks",
       "detail": "add a bound, unique-key lookup, or query-guard annotation"
     },
     "fe5899d81932cd6902bd": {

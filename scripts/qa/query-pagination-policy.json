@@ -37,6 +37,7 @@
     "chat_messages",
     "comment_likes",
     "comments",
+    "community_write_clock",
     "content_views",
     "cs_reply_drafts",
     "daily_analysis",
@@ -166,6 +167,7 @@
     "venue_cleanup_cursor"
   ],
   "uniqueKeySets": {
+    "community_write_clock": [["actor", "channel"]],
     "admin_alert_state": [
       [
         "job_name"
