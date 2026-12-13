@@ -102,6 +102,21 @@ export function parseDraftLabel(
   return { year, team: matched[2].trim(), detail: matched[3].trim() };
 }
 
+/** Consume only draft vocabulary: unknown residue can be a second player,
+ * another metric, a prediction, or a different event (e.g. 2차 드래프트). */
+export function asksPlayerDraftRank(question: string, name: string): boolean {
+  const compact = question.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  const subject = name.normalize("NFKC").toLowerCase();
+  if (!compact.startsWith(subject)) return false;
+  const request = compact.slice(subject.length);
+  if (!/순위|순번/.test(request) || !/드래프트|입단|지명(?!타자)|뽑혔/.test(request)) return false;
+  const terms = request
+    .replace(/^(?:선수)?(?:의|은|는|이|가)?/, "")
+    .replace(/(?:좀)?(?:알려(?:줘요?|주세요|줄래요?)|궁금(?:합니다|해요?)|어떻게(?:돼요?|되나요))?[?!.~]*$/, "")
+    .replace(/(?:인가요|이야|야|예요|에요|나요|어요?|습니까|입니다)$/, "");
+  return terms.replace(/신인|프로|드래프트|입단|당시|지명(?:받았|되었|됐)?|뽑혔|전체|몇|라운드|순위|순번|위|에서|으로|로|은|는|이|가|을|를|의/g, "") === "";
+}
+
 /** 지명 순번(라운드·순위·1차 …)을 묻는 질문인가 — 연도만 답하면 동문서답이다. */
 export function asksDraftDetail(question: string): boolean {
   const compact = question.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
@@ -123,10 +138,13 @@ export function asksDraftDetail(question: string): boolean {
 export function renderDraftAnswer(
   playerName: string,
   draft: DraftInfo,
-  options: { askedTeam?: string | null; wantsDetail?: boolean } = {},
+  options: { askedTeam?: string | null; wantsDetail?: boolean; wantsRank?: boolean } = {},
 ): string {
   const { askedTeam = null, wantsDetail = false } = options;
   const detail = draft.detail.length > 0 ? ` ${draft.detail}` : "";
+  if (options.wantsRank && !/\d+순위/.test(draft.detail)) {
+    return `${playerName} 선수의 KBO 공식 입단 표기는 ‘${draft.year}년 ${draft.team}${detail}’입니다. 이 기록에는 전체 지명 순번이 기재돼 있지 않습니다.`;
+  }
   const head = wantsDetail && detail.length > 0
     ? `${playerName} 선수는 ${draft.year}년 ${draft.team}${detail}로 입단했습니다.`
     : `${playerName} 선수는 ${draft.year}년에 ${draft.team}에 입단했습니다.`;
