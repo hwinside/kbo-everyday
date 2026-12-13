@@ -43,6 +43,7 @@ import {
   isDraftFollowupGrammar,
   isDraftQuestion,
   parseDraftLabel,
+  asksPlayerDraftRank,
   renderDraftAnswer,
   renderDraftUnavailable,
 } from "./roster/draft";
@@ -4198,28 +4199,30 @@ async function answerRequestedOperation(
   picked: RagPlayerCandidate | null,
 ): Promise<StoredQaFinal | null> {
   const operation = requestedOperation(question);
-  if (!operation) return null;
   const q = question.normalize("NFKC").toLowerCase();
   if (/(?:순위|랭킹).*(?:뜻|정의|의미)|(?:순위|랭킹)란/.test(q)) return null;
   // Only a complete request for one named player's draft slot belongs to
   // lblDraft. A season rank, prediction or mixed question must stay guarded.
-  if (operation === "rank" && deps.enablePlayerRag && isDraftQuestion(question)) {
-    const player = picked ?? resolveNamedPlayerCandidate(question, players);
-    const compact = q.replace(/\s+/g, "");
-    if (player && compact.startsWith(player.name)) {
-      const request = compact.slice(player.name.length)
-        .replace(/^(?:선수)?(?:의|은|는|이|가)?(?:신인)?/, "")
-        .replace(/(?:야|이야|인가요|예요|에요|어|나요|알려줘|알려주세요|궁금해|궁금해요)?[?!.]*$/, "");
-      if (/^(?:(?:지명|드래프트)순위(?:는|가|를)?(?:몇위|몇순위)?|몇순위로?지명(?:됐|되었|받았)?)$/.test(request)) {
-        const raw = players.find((row) => row.kboId === player.entityId)?.draft;
-        const draft = parseDraftLabel(raw, deps.now ? new Date(deps.now()) : new Date());
-        // A year, round or first territorial pick alone is not an overall slot.
-        if (draft && /\d+순위/.test(draft.detail)) {
-          return { answer: renderDraftAnswer(player.name, draft, { wantsDetail: true }), source: "kbo_structured" };
-        }
+  if ((operation === "rank" || (!operation && /순\s*번/.test(q))) && deps.enablePlayerRag) {
+    const candidates = players.filter(({ name }) => q.startsWith(name.toLowerCase()) && asksPlayerDraftRank(q, name));
+    const player = picked ? candidates.find(row => row.kboId === picked.entityId) : candidates[0];
+    if (player) {
+      if (!picked && candidates.length > 1) {
+        // Let the existing picker own the quota refund and ID validation.
+        if (resolvePlayerPickerOptions(question, players, true)) return null;
+        return { source: "unsure", answer: "동명이인이 있어 지명 순번을 확인할 선수를 특정할 수 없습니다." };
       }
+      const draft = parseDraftLabel(player.draft, deps.now ? new Date(deps.now()) : new Date());
+      if (!draft) {
+        return { source: "unsure", answer: `${player.name} 선수의 지명 순번을 확인할 수 없습니다.` };
+      }
+      return {
+        source: "kbo_structured",
+        answer: renderDraftAnswer(player.name, draft, { wantsDetail: true, wantsRank: true }),
+      };
     }
   }
+  if (!operation) return null;
   // Existing supported career leaderboard contracts retain precedence.
   if (operation === "rank" && resolveCareerMetricIntent(question) !== null) return null;
   const bare = isBareRankFollowup(question);
@@ -6590,7 +6593,9 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   if (!statDefinition && !enabledPlayerCandidate && deps.enablePlayerRag) {
     // 기록 질문도 picker 대상이다 — 오히려 동명이인은 서술형보다 기록을 더 잘 답한다
     // (Production 실측: 동명이인 72명 중 28명이 타자기록 보유, 위키 chunks 는 0).
-    const options = resolvePlayerPickerOptions(question, players, recordIntent.kind !== "none");
+    const draftRank = /순\s*(?:위|번)/.test(question) && players.some(({ name }) =>
+      question.startsWith(name) && asksPlayerDraftRank(question, name));
+    const options = resolvePlayerPickerOptions(question, players, recordIntent.kind !== "none" || draftRank);
     if (options) {
       if (deps.releaseDaily) {
         try {
@@ -7433,6 +7438,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
             askedTeam: resolveMentionedTeam(question),
             // 순번을 물었으면 순번을 답한다. 연도만 주면 질문에 답하지 않은 것이다.
             wantsDetail: asksDraftDetail(question),
+            wantsRank: asksPlayerDraftRank(question, playerCandidate.name),
           })
         : renderDraftUnavailable(playerCandidate.name, draftUnavailableReason(raw));
       // 공식 정본에서 온 값이므로 시즌 기록과 같은 칸(`kbo_structured`)에 기록한다.

@@ -25,6 +25,27 @@ const TARGETS = {
 
 const MUTATIONS = [
   {
+    name: "순위 질문에서 라운드 동시 요청을 누락",
+    file: "draft",
+    from: `const request = compact.slice(subject.length);`,
+    to: `const request = compact.slice(subject.length); if (request.includes("라운드")) return false;`,
+    expect: "지명 순위 경로 누락",
+  },
+  {
+    name: "공식 표기에 순번이 없는 경우 안내 생략",
+    file: "draft",
+    from: `if (options.wantsRank &&`,
+    to: `if (false &&`,
+    expect: "순번 미기재 안내 누락",
+  },
+  {
+    name: "동명이인 첫 행을 임의 선택",
+    file: "pipeline",
+    from: `if (!picked && candidates.length > 1) {`,
+    to: `if (false) {`,
+    expect: "동명이인 지명 확인 누락",
+  },
+  {
     name: "D-A 미래 연도 가드 제거 (2055년 입단이 확정 문장으로 나간다)",
     file: "draft",
     from: `  if (!isPlausibleDraftYear(year, now)) return null;`,

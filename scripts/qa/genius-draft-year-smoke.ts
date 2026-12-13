@@ -386,11 +386,40 @@ async function main() {
       assert.equal(result.source, "kbo_structured", q);
       assert.match(result.answer, /2011년 LG 1라운드 2순위/, q);
     }
-    for (const draft of ["11 LG 1차", "11 LG 1라운드", ""]) {
+    for (const request of [
+      "드래프트 몇 라운드 몇 순위야?", "드래프트 몇 순위야?", "몇 라운드 몇 순위로 지명됐어?",
+      "몇 순위로 뽑혔어?", "드래프트 지명 순위", "입단 순위", "전체 몇 순위 지명이야?",
+      "드래프트 순위 어떻게 돼?", "지명 순번 알려줘",
+    ]) {
+      const { result } = await ask(`노시환 ${request}`);
+      assert.equal(result.source, "kbo_structured", `지명 순위 경로 누락: ${request}`);
+      assert.match(result.answer, /2019년 한화 2차 1라운드 3순위/, request);
+    }
+  });
+
+  await checkAsync("순번이 없으면 공식 구분과 확인 한계만 안내한다", async () => {
+    for (const detail of ["1차", "육성선수", "1라운드", "우선지명", "자유선발"]) {
+      for (const request of ["지명 순위 알려줘", "드래프트 순위는?", "몇 순위로 지명됐어?", "지명 순번은?"]) {
+        const { result } = await ask(`임찬규 ${request}`, players.map((row) =>
+          row.kboId === "61101" ? { ...row, draft: `11 LG ${detail}` } : row));
+        assert.equal(result.source, "kbo_structured", request);
+        assert.equal(result.answer, `임찬규 선수의 KBO 공식 입단 표기는 ‘2011년 LG ${detail}’입니다. 이 기록에는 전체 지명 순번이 기재돼 있지 않습니다.`, "순번 미기재 안내 누락");
+      }
+    }
+    const { result: alternateRoute } = await ask("로젠버그 지명 순위 알려줘");
+    assert.match(alternateRoute.answer, /자유선발.*순번이 기재돼 있지/);
+    for (const draft of ["", undefined, "99", "70 LG 1차"]) {
       const { result } = await ask("임찬규 지명 순위 알려줘", players.map((row) =>
         row.kboId === "61101" ? { ...row, draft } : row));
-      assert.equal(result.source, "unsure", draft);
+      assert.equal(result.source, "unsure");
+      assert.match(result.answer, /지명 순번/);
+      assert.doesNotMatch(result.answer, /타율|\d|LG/);
     }
+  });
+
+  await checkAsync("혼합 요청과 다른 순위는 지명 기록으로 가로채지 않는다", async () => {
+    const { result: ambiguous } = await ask("김동현 드래프트 순위는?");
+    assert.equal(ambiguous.source, "player_picker", "동명이인 지명 확인 누락");
     for (const q of ["임찬규 지명타자 순위", "임찬규 지명 순위와 연봉", "임찬규 지명 순위가 낮은 이유", "임찬규 드래프트 이후 홈런 순위"]) {
       const { result } = await ask(q);
       assert.equal(result.source, "unsure", q);
