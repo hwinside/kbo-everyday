@@ -17,3 +17,7 @@ trap 'pg_ctl -D "$d/db" -m fast -w stop >/dev/null' EXIT
 candidate=false
 if test -f supabase/migrations/20261213100000_community_review.sql; then candidate=true; fi
 psql -X -q -v ON_ERROR_STOP=1 -v candidate="$candidate" -h "$d" -d postgres -f tests/community-review.sql
+node --test tests/allteam-restore.test.mjs
+python3 -B tests/allteam-notice.py
+createdb -h "$d" restore_fixture
+psql -X -q -v ON_ERROR_STOP=1 -h "$d" -d restore_fixture -f tests/allteam-restore.sql
