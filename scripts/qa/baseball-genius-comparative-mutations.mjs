@@ -123,7 +123,7 @@ const MUTATIONS = [
     id: "N28 0근거 상시 양보 제거 (unsure 상용구 회귀)",
     file: PIPELINE,
     anchor: "  if (evidence.length === 0) return null;",
-    replacement: "  if (evidence.length === 0) return failClose();",
+    replacement: '  if (evidence.length === 0) return { status: 200, answer: UNCLEAR_ANSWER, source: "unsure", remaining };',
     why: "chunk 0건 로스터 선수의 소속 정정·조회가 전부 '이해하지 못했어요' 로 돌아간다 (하린아빠 P0)",
   },
   // ── 프롬프트 계약 ───────────────────────────────────────────────────────
