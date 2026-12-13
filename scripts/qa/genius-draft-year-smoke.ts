@@ -380,6 +380,24 @@ async function main() {
     assert.match(result.answer, /2순위/, `순위를 답하지 않았다: ${result.answer}`);
   });
 
+  await checkAsync("지명 순위는 성적 순위가 아니라 공식 지명 기록으로 답한다", async () => {
+    for (const q of ["임찬규 지명 순위 알려줘", "임찬규 드래프트 순위는?", "임찬규 몇 순위로 지명됐어?"]) {
+      const { result } = await ask(q);
+      assert.equal(result.source, "kbo_structured", q);
+      assert.match(result.answer, /2011년 LG 1라운드 2순위/, q);
+    }
+    for (const draft of ["11 LG 1차", "11 LG 1라운드", ""]) {
+      const { result } = await ask("임찬규 지명 순위 알려줘", players.map((row) =>
+        row.kboId === "61101" ? { ...row, draft } : row));
+      assert.equal(result.source, "unsure", draft);
+    }
+    for (const q of ["임찬규 지명타자 순위", "임찬규 지명 순위와 연봉", "임찬규 지명 순위가 낮은 이유", "임찬규 드래프트 이후 홈런 순위"]) {
+      const { result } = await ask(q);
+      assert.equal(result.source, "unsure", q);
+      assert.match(result.answer, /요청하신 조건의 순위/, q);
+    }
+  });
+
   await checkAsync("연도만 물으면 순번을 덧붙이지 않는다", async () => {
     const { result } = await ask("임찬규 입단 연도 알려줘");
     assert.doesNotMatch(result.answer, /라운드/, result.answer);

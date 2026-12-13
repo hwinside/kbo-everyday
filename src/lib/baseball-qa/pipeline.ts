@@ -4201,6 +4201,25 @@ async function answerRequestedOperation(
   if (!operation) return null;
   const q = question.normalize("NFKC").toLowerCase();
   if (/(?:순위|랭킹).*(?:뜻|정의|의미)|(?:순위|랭킹)란/.test(q)) return null;
+  // Only a complete request for one named player's draft slot belongs to
+  // lblDraft. A season rank, prediction or mixed question must stay guarded.
+  if (operation === "rank" && deps.enablePlayerRag && isDraftQuestion(question)) {
+    const player = picked ?? resolveNamedPlayerCandidate(question, players);
+    const compact = q.replace(/\s+/g, "");
+    if (player && compact.startsWith(player.name)) {
+      const request = compact.slice(player.name.length)
+        .replace(/^(?:선수)?(?:의|은|는|이|가)?(?:신인)?/, "")
+        .replace(/(?:야|이야|인가요|예요|에요|어|나요|알려줘|알려주세요|궁금해|궁금해요)?[?!.]*$/, "");
+      if (/^(?:(?:지명|드래프트)순위(?:는|가|를)?(?:몇위|몇순위)?|몇순위로?지명(?:됐|되었|받았)?)$/.test(request)) {
+        const raw = players.find((row) => row.kboId === player.entityId)?.draft;
+        const draft = parseDraftLabel(raw, deps.now ? new Date(deps.now()) : new Date());
+        // A year, round or first territorial pick alone is not an overall slot.
+        if (draft && /\d+순위/.test(draft.detail)) {
+          return { answer: renderDraftAnswer(player.name, draft, { wantsDetail: true }), source: "kbo_structured" };
+        }
+      }
+    }
+  }
   // Existing supported career leaderboard contracts retain precedence.
   if (operation === "rank" && resolveCareerMetricIntent(question) !== null) return null;
   const bare = isBareRankFollowup(question);
