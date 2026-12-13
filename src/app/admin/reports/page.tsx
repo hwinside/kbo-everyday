@@ -14,6 +14,7 @@ interface TicketSummary {
 }
 
 interface ReportRow {
+  review?: { suspended: boolean; linked_ban: boolean | null; reported_targets: number } | null;
   id: number;
   reporter_id: string | null;
   reporter_nickname: string | null;
@@ -146,6 +147,11 @@ export default function AdminReportsPage() {
                 </div>
                 <p className="text-xs text-[#AEAEB2]">
                   대상 #{r.target_id}
+                  {r.review ? <span className="block mt-1 text-xs">
+                    현재 목록에서 같은 작성자의 신고 대상 {r.review.reported_targets}개 · {r.review.suspended ? "정지 중" : "정지 아님"}
+                    {r.review.linked_ban === true && <strong className="block text-orange-300">제재 기기 연관 검토 필요 · 동일인 단정 금지</strong>}
+                    {r.review.linked_ban === null && " · 기기 연관 미확인"}
+                  </span> : (r.target_type === "post" || r.target_type === "comment") && " · 작성자 상태 미확인"}
                   {r.ticket && (
                     <span className="text-[#8E8E93]">
                       {" "}· {r.ticket.seat_area} · {r.ticket.price.toLocaleString()}원 · {r.ticket.status}

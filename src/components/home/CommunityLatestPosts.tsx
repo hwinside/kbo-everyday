@@ -1,5 +1,8 @@
 "use client";
 
+import { useTopics } from "@/components/community/Topics";
+import { inTopic } from "@/lib/community/topics";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MessageCircle, Heart, ChevronRight, ChevronDown, PenSquare, FileText, Image as ImageIcon, Video, BarChart3 } from "lucide-react";
@@ -300,13 +303,15 @@ export default function CommunityLatestPosts({ myTeamId, refreshNonce = 0, mode 
   const board: HomePopularBoard = mode === "latest" && myTeamSlug ? { kind: "team", teamId: myTeamSlug } : { kind: "all" };
   const sectionTitle = mode === "popular" ? "최근 24시간 인기글" : myTeam ? `커뮤니티 최신글(${myTeam.shortName})` : "커뮤니티 최신글";
   const initialSize = mode === "latest" ? HOME_LATEST_INITIAL : HOME_POPULAR_INITIAL;
-  const { posts, loading, loadingMore, hasMore, loadMore, reload } = useHomePopularFeed(board, initialSize, HOME_POPULAR_STEP, mode);
+  const { posts: loaded, loading, loadingMore, hasMore, loadMore, reload } = useHomePopularFeed(board, initialSize, HOME_POPULAR_STEP, mode);
   const { user } = useAuth();
+  const { hideDaily } = useTopics(user?.id);
+  const posts = hideDaily ? loaded.filter(p => inTopic(p.content, "baseball")) : loaded;
   const [writeMode, setWriteMode] = useState<WriteFlowMode>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const didFocusRef = useRef(false);
 
-  const showList = !loading && posts.length > 0;
+  const showList = !loading && (posts.length > 0 || (hideDaily && hasMore));
   useEffect(() => {
     onVisibilityChange?.(mode, showList);
     return () => onVisibilityChange?.(mode, false);
@@ -367,7 +372,7 @@ export default function CommunityLatestPosts({ myTeamId, refreshNonce = 0, mode 
   }, [showList, mode]);
 
   // 로딩 중이거나 글이 없으면 섹션 자체를 숨김(빈 박스 방지) — 뉴스 섹션과 동일 패턴.
-  if (loading || posts.length === 0) return null;
+  if (!showList) return null;
 
   return (
     <section ref={sectionRef} className="scroll-mt-4" data-home-community={mode} aria-label={sectionTitle}>

@@ -1,5 +1,8 @@
 "use client";
 
+import { TopicPicker } from "./Topics";
+import { type Topic, topicText } from "@/lib/community/topics";
+
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Plus, XCircle, Loader2, ChevronLeft, Pencil, SkipForward, Play } from "lucide-react";
@@ -72,6 +75,7 @@ export default function WritePhotoPost({
   // 게시글은 **명시적 team_tags 1개 이상** 필수(하린아빠 2026-08-06 / 삼순 정정).
   // 선수 태그의 소속팀은 이 필수조건을 대신하지 않는다.
   const hasTeamScope = hasRequiredTeamTag(teamSlugs);
+  const [topic, setTopic] = useState<Topic>("baseball");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -284,7 +288,7 @@ export default function WritePhotoPost({
         boardType,
         boardId,
         title: "",
-        content: caption.trim(),
+        content: topicText(caption, topic),
         imageUrls,
         videoUrls,
         imageHashes,
@@ -316,6 +320,7 @@ export default function WritePhotoPost({
   function resetState() {
     setStep(1);
     setCaption("");
+    setTopic("baseball");
     media.forEach((m) => URL.revokeObjectURL(m.preview));
     setMedia([]);
     setSelectedGame(null);
@@ -540,6 +545,7 @@ export default function WritePhotoPost({
                     {/* Body text */}
                     <div>
                       <p className="text-sm font-medium text-text-secondary mb-2">본문</p>
+                      <TopicPicker value={topic} change={setTopic} disabled={submitting} />
                       <textarea
                         placeholder="사진에 대해 적어보세요"
                         value={caption}

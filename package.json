@@ -65,6 +65,7 @@
     "qa:readonly-api-edge-cache:selftest": "node scripts/qa/readonly-api-edge-cache-gate.mjs --selftest",
     "qa:feed-scroll-restore": "tsx scripts/qa/feed-scroll-restore-smoke.ts",
     "qa:ui:home-popular-feed": "node scripts/qa/ui-smoke-home-popular-feed.mjs",
+    "qa:community-safety": "node --test tests/community-safety.test.mjs tests/community-topics.test.mjs && sh tests/community-review.sh",
     "qa:community-search": "tsx scripts/qa/community-search-smoke.ts",
     "qa:community-search:retry": "node scripts/qa/community-search-retry-smoke.mjs",
     "qa:community-search:live": "tsx scripts/qa/community-search-smoke.ts --live",

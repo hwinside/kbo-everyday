@@ -1,5 +1,7 @@
 "use client";
 
+import { blockState } from "@/lib/community/topics";
+
 import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
 
 import { useEffect, useRef, useState } from "react";
@@ -40,7 +42,7 @@ interface PostDetailProps {
 
 export default function PostDetail({ postId }: PostDetailProps) {
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
   const [showReport, setShowReport] = useState(false);
   const [reportTarget, setReportTarget] = useState<{type: "post"|"comment"; id: number}>({type: "post", id: 0});
   const { post, comments, loading, liked, setLiked, setComments } = usePostDetail(postId);
@@ -53,7 +55,7 @@ export default function PostDetail({ postId }: PostDetailProps) {
     clickTrackedRef.current = postId;
     trackPostClick(postId);
   }, [postId]);
-  const { blockedIds } = useBlockedIds();
+  const { blockedIds, loadedFor, failed, refresh: refreshBlocks } = useBlockedIds();
   const [comment, setComment] = useState("");
   const [likeCount, setLikeCount] = useState(0);
   const [heartShow, setHeartShow] = useState(false);
@@ -163,6 +165,11 @@ export default function PostDetail({ postId }: PostDetailProps) {
 
   if (loading) return <div className="flex items-center justify-center h-screen text-text-secondary">로딩 중...</div>;
   if (!post) return <div className="flex items-center justify-center h-screen text-text-secondary">게시글을 찾을 수 없습니다</div>;
+
+  const visibility = blockState(user?.id, loadedFor, blockedIds, post.author_id);
+  if (authLoading || visibility === "waiting") return <p className="p-8 text-center">차단 목록 확인 중…</p>;
+  if (failed) return <button type="button" className="p-8" onClick={() => void refreshBlocks()}>차단 목록 조회 실패 · 다시 시도</button>;
+  if (visibility === "hidden") return <p className="p-8 text-center">차단한 이용자의 글입니다.</p>;
 
   const isPostMine = canEditOwnPost(post.author_id, user?.id);
   const canModerateComments = profile?.is_operator === true;

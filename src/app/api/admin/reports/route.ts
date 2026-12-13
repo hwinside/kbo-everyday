@@ -85,10 +85,25 @@ export async function GET(req: NextRequest) {
     if (!(error instanceof Error) || error.message !== "moderation_schema_missing") return NextResponse.json({ error: "운영 처리 상태 조회에 실패했습니다." }, { status: 503 });
     moderationAvailable = false;
   }
+  // Optional while the migration is held. Never infer an all-clear from missing data.
+  const idsFor = (kind: string) => [...new Set(rows.filter(r => r.target_type === kind).map(r => r.target_id))];
+  const postIds = idsFor("post");
+  const communityCommentIds = idsFor("comment");
+  const signals = new Map<string, { suspended: boolean; linked_ban: boolean | null; reported_targets: number }>();
+  if (postIds.length || communityCommentIds.length) {
+    // query-guard: bounded -- admin-only, at most 200 distinct content targets, no raw identifiers.
+    const { data: reviews, error: reviewError } = await supabase.rpc("community_review_signals", {
+      post_ids: postIds, comment_ids: communityCommentIds,
+    });
+    if (!reviewError && Array.isArray(reviews)) {
+      for (const row of reviews) signals.set(`${row.kind}:${row.target}`, row);
+    }
+  }
   const enriched = rows.map((r) => {
     const t = r.target_type === "ticket" ? ticketMap.get(r.target_id) ?? null : null;
     return {
       ...r,
+      review: signals.get(`${r.target_type}:${r.target_id}`) ?? null,
       moderation: moderationMap.get(`${r.target_type}:${r.target_id}`) ?? null,
       reporter_nickname: nicknameMap.get(r.reporter_id) ?? null,
       ticket: t,
