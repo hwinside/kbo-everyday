@@ -1,5 +1,8 @@
 "use client";
 
+import { TopicControls, useTopics } from "@/components/community/Topics";
+import { inTopic } from "@/lib/community/topics";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -34,12 +37,15 @@ export default function CommunityTeamBoardPage() {
   // 복원은 이 라우트 경로로 되돌아온 뒤로가기에서만 발동한다(restorePath).
   const feedPath = `/community/teams/${teamSlug}`;
   const {
-    posts, likedIds, loading, loadingMore, hasMore, loadMore, setPostLiked, reload,
-    feedKey, pageCountRef, pendingScrollY, consumePendingScroll,
+    posts: loaded, likedIds, loading, loadingMore, hasMore, loadMore, setPostLiked, reload,
+    feedKey, pageCountRef, pendingScrollY, consumePendingScroll, loadMoreError, retryLoadMore,
   } = useUnifiedFeed({ kind: "team", teamId: teamSlug }, 20, { restorePath: feedPath });
 
   // 글 상세 진입 후 뒤로가기로 돌아오면 보던 위치·분량 복원(#cs 제보).
   useFeedScrollRestore({ feedKey, feedPath, pageCountRef, loading, pendingScrollY, consumePendingScroll });
+
+  const topics = useTopics(user?.id);
+  const posts = loaded.filter(post => inTopic(post.content, topics.filter));
 
   // 좋아요: optimistic 토글 → 서버 반영 → 실패/불일치 시 롤백·reconcile. 비로그인은 no-op.
   const handleLike = useCallback(
@@ -62,13 +68,13 @@ export default function CommunityTeamBoardPage() {
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el) return;
+    if (!el || topics.filter !== "all") return;
     const io = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting) loadMore();
     }, { rootMargin: "400px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [loadMore]);
+  }, [loadMore, topics.filter]);
 
   if (!team) {
     return (
@@ -101,12 +107,21 @@ export default function CommunityTeamBoardPage() {
         </div>
       </div>
 
+      <TopicControls settings={topics} />
       {/* 통합 피드 (글·사진 혼합, 최신순 단일) */}
       <div className="pt-2">
-        <PhotoFeed posts={posts} loading={loading} onLike={handleLike} likedIds={likedIds} />
+        {posts.length === 0 && hasMore && topics.filter !== "all" && !loading ? (
+          <p className="py-5 text-center text-sm text-text-secondary">불러온 글 중 이 주제의 글이 없어요.</p>
+        ) : <PhotoFeed posts={posts} loading={loading} onLike={handleLike} likedIds={likedIds} />}
       </div>
 
-      {hasMore && (
+      {hasMore && topics.filter !== "all" && !loading && (
+        <button type="button" className="min-h-11 w-full text-sm text-accent" disabled={loadingMore}
+          onClick={() => void (loadMoreError ? retryLoadMore() : loadMore())}>
+          {loadingMore ? "불러오는 중…" : loadMoreError ? "다시 시도" : "이전 글 더 보기"}
+        </button>
+      )}
+      {hasMore && topics.filter === "all" && (
         <div ref={sentinelRef} className="flex justify-center py-6 text-sm text-text-tertiary">
           {loadingMore ? "불러오는 중…" : ""}
         </div>

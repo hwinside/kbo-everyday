@@ -1,5 +1,8 @@
 "use client";
 
+import { TopicPicker } from "./Topics";
+import { type Topic, topicText } from "@/lib/community/topics";
+
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Image as ImageIcon, XCircle, ChevronDown } from "lucide-react";
@@ -83,6 +86,7 @@ export default function WritePost({
   // OG 프리뷰용 디바운스 텍스트 — 타이핑마다 og-meta fetch 하지 않도록 600ms 지연.
   const [linkPreviewText, setLinkPreviewText] = useState("");
   const [images, setImages] = useState<WriteImage[]>([]);
+  const [topic, setTopic] = useState<Topic>("baseball");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +121,7 @@ export default function WritePost({
   const wasOpenRef = useRef(false);
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
+      setTopic("baseball");
       setTitle(initialTitle ?? "");
       setContent(initialContent ?? "");
       setImages((initialImageUrls ?? []).map((url) => ({ preview: url, existingUrl: url })));
@@ -237,7 +242,9 @@ export default function WritePost({
           }
         : undefined;
 
-      if (onSubmit) await onSubmit(title.trim(), content.trim(), imageUrls, seatInfo, tags);
+      const body = enableTags && !seatTipMode && initialContent === undefined ? topicText(content, topic) : content.trim();
+      if (!body) throw new Error("내용을 입력해 주세요.");
+      if (onSubmit) await onSubmit(title.trim(), body, imageUrls, seatInfo, tags);
     } catch (e: unknown) {
       alert("등록 실패: " + ((e as Error).message || JSON.stringify(e)));
       submittingRef.current = false;
@@ -348,6 +355,7 @@ export default function WritePost({
               )}
 
               {/* 제목 필드 제거(V3 §6) — 피드가 제목/본문 구분 없는 통합 형식. 본문만 입력. */}
+              {enableTags && !seatTipMode && initialContent === undefined && <TopicPicker value={topic} change={setTopic} disabled={submitting} />}
               <textarea
                 placeholder={seatTipMode ? "좌석 팁을 작성해주세요 (시야, 그늘, 통로/벽, 음식 접근성 등)" : "내용을 입력하세요"}
                 value={content}

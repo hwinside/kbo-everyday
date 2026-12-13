@@ -51,6 +51,13 @@ export function checkObjectionableContent(input: { title?: string; content?: str
     }
   }
 
+  // 긴 표현은 정규화 후 정확한 구절만 확인한다 (일반적인 의견이나 단어는 허용).
+  if (["무뇌련", "저능아시키", "잼민놈", "말귀를못알아쳐먹"].some(term => normalizedText.includes(term))) {
+    issues.push("다른 이용자를 비하하는 표현은 수정해 주세요");
+  }
+
+  if (/(.)\1{99}/u.test(normalizedText)) issues.push("같은 문자를 너무 많이 반복했어요");
+
   // 스팸 패턴: 링크 과다
   const linkCount = (text.match(/https?:\/\//g) || []).length;
   if (linkCount > 3) issues.push("링크가 너무 많습니다");

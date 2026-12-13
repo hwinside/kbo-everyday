@@ -161,30 +161,38 @@ export async function unblockUserById(blockerId: string, blockedId: string): Pro
 // 차단된 유저 ID 목록 (필터링용)
 export function useBlockedIds() {
   const { user } = useAuth();
-  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
-
+  const uid = user?.id;
+  const [empty] = useState(() => new Set<string>());
+  const request = useRef(0);
+  const [state, setState] = useState<{owner: string; ids: Set<string>; failed: boolean} | null>(null);
   const refresh = useCallback(async () => {
-    if (!user) return;
-
-    const { data } = await supabase
-      .from("user_blocks")
-      .select("blocked_id")
-      .eq("blocker_id", user.id);
-
-    if (data) {
-      setBlockedIds(new Set(data.map((b: { blocked_id: string }) => b.blocked_id)));
+    const seq = ++request.current;
+    if (!uid) { setState(null); return; }
+    try {
+      const ids = new Set<string>();
+      for (let offset = 0; ; offset += 100) {
+        // query-guard: bounded-page -- unique per blocker, stop on first short page.
+        const {data, error} = await supabase.from("user_blocks").select("blocked_id")
+          .eq("blocker_id", uid).order("blocked_id").range(offset, offset + 99);
+        if (seq !== request.current) return;
+        if (error || !data) throw new Error("block_lookup");
+        for (const item of data) ids.add(item.blocked_id);
+        if (data.length < 100) break;
+      }
+      setState({owner: uid, failed: false, ids});
+    } catch {
+      if (seq === request.current) setState(prev => ({owner: uid, failed: true, ids: prev?.owner === uid ? prev.ids : new Set<string>()}));
     }
-  }, [user]);
+  }, [uid]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh();
-    if (typeof window === "undefined") return;
+    void refresh();
     window.addEventListener(BLOCK_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(BLOCK_CHANGED_EVENT, refresh);
   }, [refresh]);
 
-  return { blockedIds, refresh };
+  return { blockedIds: state && state.owner === uid ? state.ids : empty,
+    loadedFor: state?.owner, failed: state?.owner === uid && state?.failed, refresh };
 }
 
 // 신고 제출

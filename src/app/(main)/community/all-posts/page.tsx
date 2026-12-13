@@ -1,5 +1,8 @@
 "use client";
 
+import { TopicControls, useTopics } from "@/components/community/Topics";
+import { inTopic } from "@/lib/community/topics";
+
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil } from "lucide-react";
@@ -27,7 +30,7 @@ function AllPostsPageContent() {
   const q = normalizeSearchQuery(rawQ);
 
   const {
-    posts, likedIds, loading, loadingMore, hasMore, loadMore, setPostLiked, reload,
+    posts: loaded, likedIds, loading, loadingMore, hasMore, loadMore, setPostLiked, reload,
     feedKey, pageCountRef, pendingScrollY, consumePendingScroll, fetchError,
     loadMoreError, retryLoadMore,
   } = useUnifiedFeed({ kind: "all", q }, 20, { restorePath: feedPath });
@@ -36,6 +39,9 @@ function AllPostsPageContent() {
   // feedKey 에 검색어가 포함돼 있어 검색 결과 화면도 검색어별로 같은 복원을 탄다(삼순 리뷰 정정 ①).
   useFeedScrollRestore({ feedKey, feedPath, pageCountRef, loading, pendingScrollY, consumePendingScroll });
   const { user, loading: authLoading } = useAuth();
+
+  const topics = useTopics(user?.id);
+  const posts = loaded.filter(post => inTopic(post.content, topics.filter));
 
   // 검색어 확정(디바운스 후) → 상태 + URL 동기화. 라우터 push 를 쓰지 않는 이유: 히스토리를 검색어마다
   // 쌓으면 뒤로가기가 상세가 아니라 이전 검색어로 간다. `?write=1` 처리와 같은 replaceState 경로.
@@ -84,13 +90,13 @@ function AllPostsPageContent() {
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el) return;
+    if (!el || topics.filter !== "all") return;
     const io = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting) loadMore();
     }, { rootMargin: "400px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [loadMore]);
+  }, [loadMore, topics.filter]);
 
   // 홈 '새 글 올리기' CTA(?write=1) 진입 시 글쓰기 시트 자동 오픈(FAB 탭과 동일 분기).
   // 인증 확정 후 1회만 실행하고, 쿼리는 정리해 뒤로가기/새로고침 재오픈을 막는다.
@@ -121,6 +127,7 @@ function AllPostsPageContent() {
         )}
       </div>
 
+      <TopicControls settings={topics} />
       {q !== null && !loading && fetchError && posts.length === 0 ? (
         <div
           className="flex flex-col items-center justify-center py-20 text-text-tertiary"
@@ -132,7 +139,7 @@ function AllPostsPageContent() {
             다시 시도
           </button>
         </div>
-      ) : q !== null && !loading && posts.length === 0 ? (
+      ) : q !== null && !loading && posts.length === 0 && !hasMore ? (
         <div
           className="flex flex-col items-center justify-center py-20 text-text-tertiary"
           data-testid="post-search-empty"
@@ -141,10 +148,12 @@ function AllPostsPageContent() {
           <p className="mt-1 text-sm">다른 검색어로 다시 찾아보세요.</p>
         </div>
       ) : (
-        <PhotoFeed posts={posts} loading={loading} onLike={handleLike} likedIds={likedIds} />
+        posts.length === 0 && hasMore && topics.filter !== "all" && !loading ? (
+          <p className="py-5 text-center text-sm text-text-secondary">불러온 글 중 이 주제의 글이 없어요.</p>
+        ) : <PhotoFeed posts={posts} loading={loading} onLike={handleLike} likedIds={likedIds} />
       )}
 
-      {q !== null && !loading && (loadMoreError || (fetchError && posts.length > 0)) && (
+      {q !== null && !loading && ((loadMoreError && topics.filter === "all") || (fetchError && posts.length > 0)) && (
         <div role="alert" className="px-5 py-4 text-center text-sm text-text-tertiary" data-testid="post-search-more-error">
           <p>{loadMoreError ? "다음 글을 불러오지 못했어요." : "글을 새로 불러오지 못했어요."}</p>
           <button
@@ -158,7 +167,13 @@ function AllPostsPageContent() {
         </div>
       )}
 
-      {hasMore && (
+      {hasMore && topics.filter !== "all" && !loading && (
+        <button type="button" className="min-h-11 w-full text-sm text-accent" disabled={loadingMore}
+          onClick={() => void (loadMoreError ? retryLoadMore() : loadMore())}>
+          {loadingMore ? "불러오는 중…" : loadMoreError ? "다시 시도" : "이전 글 더 보기"}
+        </button>
+      )}
+      {hasMore && topics.filter === "all" && (
         <div ref={sentinelRef} className="flex justify-center py-6 text-sm text-text-tertiary">
           {loadingMore ? "불러오는 중…" : ""}
         </div>
