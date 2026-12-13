@@ -511,6 +511,7 @@ async function main() {
     await act(async()=>{submitBtn.click();});
     const dialog = () => document.querySelector<HTMLElement>("[data-all-teams-scope-confirm]");
     ok("등록 전에 전체 팀 삭제 경고를 표시", submitCalls===0 && !!dialog()?.textContent?.includes("전체 팀과 관련이 없거나 비야구 게시글일 경우 별도의 통보 없이 관리자의 권한으로 삭제될 수 있습니다"));
+    ok("태그 재선택 시 최애팀으로 변경되는 조건을 미리 안내", !!dialog()?.textContent?.includes("최애팀이 있으면 해당 팀만 남고, 없으면 선택한 팀이 유지돼요."));
     await act(async()=>{dialog()?.querySelector<HTMLButtonElement>("[data-scope-confirm-no]")?.click();});
     ok("경고 취소 시 저장 없이 초안 보존",submitCalls===0 && !!textarea?.value);
     for (const chip of chips) if (chip.getAttribute("aria-pressed")==="false") await act(async()=>{chip.click();});

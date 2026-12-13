@@ -71,7 +71,7 @@ export function useAllTeamsScopeConfirm() {
               {ALL_TEAMS_WARNING}
             </p>
             <p className="mt-3 text-xs leading-relaxed text-text-secondary">
-              팀 태그를 다시 선택해도 작성 중인 내용은 유지돼요.
+              ‘태그 다시 선택’을 누르면 글은 그대로예요. 최애팀이 있으면 해당 팀만 남고, 없으면 선택한 팀이 유지돼요.
             </p>
             <div className="mt-5 flex gap-2">
               <button
