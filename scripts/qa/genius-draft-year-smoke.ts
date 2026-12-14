@@ -212,6 +212,34 @@ async function main() {
     });
   }
 
+  for (const question of [
+    "김도영은 왜 FA로 입단했나요?",
+    "김도영이 왜 LG에 FA로 입단했어?",
+    "김도영 트레이드로 입단 이유",
+    "김도영 자유계약으로 입단 배경 알려줘",
+    "구자욱 SSG FA 입단 이유 알려줘",
+    "구자욱은 왜 FA 계약으로 SSG에 입단했나요",
+    "구자욱 SSG로 FA 입단한 배경",
+    "구자욱이 SSG에 FA로 입단하게 된 이유",
+    "구자욱 트레이드로 왜 입단했어",
+    "구자욱 프리에이전트로 입단한 이유",
+    "구자욱이 자유계약으로 SSG에 입단한 배경 알려줘",
+    "구자욱은 왜 SSG에 FA로 입단했어?",
+    "구자욱 왜 자유계약으로 입단했어?",
+    "구자욱 SSG에 트레이드로 입단한 이유",
+    "김도영이 왜 LG로 트레이드돼 입단했어",
+    "노시환은 프리에이전트 계약으로 왜 LG에 입단했나요",
+  ]) {
+    await checkAsync(`${question} → 입단 경위·선수 선택을 단정하지 않음`, async () => {
+      const { result, logs, calls } = await ask(question);
+      assert.equal(result.source, "history_hold");
+      assert.match(result.answer, /입단 이유.*본인 인터뷰.*구단 발표/);
+      assert.doesNotMatch(result.answer, /신인|지명|선택한|\d{4}년/);
+      assert.deepEqual(logs, ["history_hold"]);
+      assert.equal(calls.llm + calls.ragLlm, 0);
+    });
+  }
+
   // ── ② 공식값이 없으면 지어내지 않는다 (fail-close) ──────────────────────────
   await checkAsync("공식 입단 정보가 없으면 구체적으로 없다고 말한다", async () => {
     const stripped = players.map((player) =>

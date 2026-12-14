@@ -1913,7 +1913,12 @@ export function asksTransferReason(
   if (!text.includes(name) || /[@#]/u.test(text)) return false;
   const request = text.replace(name, "@").replace(/어째서|무슨이유로|뭐때문에|무엇때문에/gu, "왜");
   const team = TRANSFER_TEAMS.find(word => request.includes(word));
-  const pattern = team ? request.replace(team, "#") : request;
+  const named = team ? request.replace(team, "#") : request;
+  // 입단 앞의 방식만 걷어낸다. 구단·왜는 원래 자리에 두고 아래에서 문장 전체를 검사한다.
+  // FA 선언·계약 조건 등 다른 말이 끼면 지우지 않는다.
+  const pattern = named.replace(
+    /(?:트레이드(?:돼|되어)|(?:fa|프리에이전트|트레이드|자유계약)(?:계약)?(?:으로|로)?)(?=왜?(?:#(?:으로|로|에)?왜?)?입단)/u, "",
+  );
   // Accept 왜 before the subject, around the destination, or after the action noun.
   // The 이 of 이적 is not a subject particle when spaces have been stripped.
   const parts = /^왜?@(?:선수)?(?:이(?!적)|[가은는의])?왜?(?:fa로?왜?)?(#(?:으로|로|와|과|이?랑|하고|에|을|를)?)?왜?(.+)$/u.exec(pattern);
@@ -1922,7 +1927,8 @@ export function asksTransferReason(
 
   // Going somewhere is not a transfer without a club (e.g. going to the minors).
   if (!parts[1] && /^(?:갔|간)/u.test(parts[2])) return false;
-  const action = parts[2].replace(/^재계약안하고(?=이적)/u, "");
+  const action = parts[2].replace(/^재계약안하고(?=이적)/u, "")
+    .replace(/^입단하게(?=됐|된)/u, "입단");
   if (why === 1) {
     const verb = /^((?:이적|입단|(?:다년|재)?계약|트레이드|방출)[을를은는]?왜?(?:했|한|함|됐|된)|팀[을은]?왜?(?:옮겼|옮긴)|떠났|떠난|갔|간)(.*)$/u.exec(action);
     if (!verb) return false;
@@ -7424,7 +7430,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       // 지명 정보는 입단 동기의 근거가 아니다. 앞선 기사·구단 답은 유지하고
       // 기존 즉답 경로에서 별도의 검색이나 모델 호출을 추가하지 않는다.
       if (asksTransferReason(question, playerCandidate, recordIntent.kind, !!statDefinition)) {
-        const answer = "신인 지명 기록만으로는 입단 이유를 알 수 없어요. 선수가 그 팀을 선택한 이유는 본인 인터뷰에서, 구단이 영입한 이유는 구단 발표에서 확인해 주세요.";
+        const answer = "입단 이유를 확인할 근거가 부족해요. 선수의 입장은 본인 인터뷰에서, 구단의 영입 배경은 구단 발표에서 확인해 주세요.";
         await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
         return { status: 200, answer, source: "history_hold", remaining };
       }
