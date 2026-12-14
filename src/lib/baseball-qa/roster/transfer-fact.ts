@@ -1,5 +1,6 @@
 import affiliations from "../../constants/player-affiliations.json";
 import { TEAMS } from "../../constants/teams";
+import { normalizeQuestion } from "../normalize";
 import type { PlayerRef } from "../pipeline";
 import { parseDraftLabel, renderDraftAnswer } from "./draft";
 import { PROVENANCE_LABELS, resolveAllowedSource } from "../genius-reply-provenance";
@@ -62,15 +63,20 @@ function verifiedMove(player: PlayerRef, nowMs: number) {
 
 // Resolve the requested field before consulting the player's available data.
 // A date of announcement is neither a contract date nor a registration date.
-type Field = "firstClub" | "announcement" | "destination";
+type Field = "firstClub" | "announcement" | "tradeNotice" | "destination" | "roster";
 const concepts: Record<string, string[]> = {
-  first: ["최초", "처음", "첫"], club: ["소속팀", "소속구단", "구단", "팀"],
-  move: ["이적"], notice: ["발표"], time: ["날짜", "일자", "시점", "일"], when: ["언제"],
-  where: ["어디", "어느팀", "어느구단"], change: ["옮겼", "갔"],
+  first: ["최초", "처음", "첫", "신인때"], pro: ["프로"], club: ["소속팀", "소속구단", "구단", "팀"],
+  move: ["이적"], trade: ["트레이드"], notice: ["발표", "소식", "알려졌"], official: ["공식"],
+  time: ["날짜", "일자", "시점", "일"], when: ["언제"], published: ["났", "나왔", "됐", "되었"],
+  where: ["어디", "어느팀", "어느구단"], change: ["옮겼", "갔", "바꿨"],
+  now: ["지금", "현재", "요즘"], play: ["뛰어"], location: ["에서", "서"], direction: ["으로", "로"],
 };
 const lexicon = Object.entries(concepts).flatMap(([role, words]) => words.map(word => ({ role, word })))
   .sort((a, b) => b.word.length - a.word.length);
 
+// Strip only grammatical residue after lexical analysis. Never consume an
+// unknown noun or a future/conditional predicate as an interrogative ending.
+const questionEnd = /^(?:였|이었|인|이)?(?:어|나|지|니|냐|죠|야|예|가|대|데|습니까)?요?$/u;
 function requestedField(subject: string): Field | null {
   let rest = subject.replace(/^(?:선수)?(?:은|는|가|의|이(?!적))?/u, "");
   const roles = new Set<string>();
@@ -79,14 +85,29 @@ function requestedField(subject: string): Field | null {
     if (!token) break;
     if (roles.has(token.role)) return null;
     roles.add(token.role);
-    rest = rest.slice(token.word.length).replace(/^(?:은|는|이(?!적)|가|의|을|를)/u, "");
+    rest = rest.slice(token.word.length).replace(/^(?:은|는|이(?!적|었)|가|의|을|를)/u, "");
   }
+  if (!questionEnd.test(normalizeQuestion(`@${rest}`).slice(1))) return null;
   if (roles.delete("when")) roles.add("time");
+  const trade = roles.delete("trade");
+  if (trade) roles.add("move");
   const exactly = (...keys: string[]) => keys.length === roles.size && keys.every(k => roles.has(k));
-  if (exactly("move", "notice", "time") && /^(?:났|됐|되었)?(?:어|나요|어요|지|야|예요|인가요|알려줘|알려주세요)?$/u.test(rest)) return "announcement";
-  if ((exactly("first", "club") || exactly("first", "club", "where")) && /^(?:야|지|였어|예요|인가요|알려줘|알려주세요)?$/u.test(rest)) return "firstClub";
-  if ((exactly("where", "change") || exactly("club", "change")) && /^(?:어|어요|나요|지|니|죠|습니까)$/u.test(rest)) return "destination";
-  return null;
+  if (roles.has("notice")) {
+    roles.delete("official");
+    roles.delete("published");
+    return exactly("move", "notice", "time") ? (trade ? "tradeNotice" : "announcement") : null;
+  }
+  if (roles.has("first")) {
+    roles.delete("pro");
+    roles.delete("where");
+    return exactly("first", "club") ? "firstClub" : null;
+  }
+  if (exactly("now", "where", "location", "play")) return "roster";
+  if (roles.has("where")) {
+    roles.delete("direction");
+    roles.delete("club");
+  }
+  return exactly("where", "change") || exactly("club", "change") ? "destination" : null;
 }
 
 export function transferFact(question: string, player: PlayerRef, nowMs: number) {
@@ -103,7 +124,8 @@ export function transferFact(question: string, player: PlayerRef, nowMs: number)
   const verified = verifiedMove(player, nowMs);
   if (!verified) return null;
   const { from, to } = verified;
-  if (field) return describeMove(player, verified, "", "");
+  if (field) return describeMove(player, verified, field === "roster" ? `현재 소속은 ${to}입니다. ` : "",
+    field === "tradeNotice" ? " 이적 방식은 이 기록만으로 단정할 수 없습니다." : "");
   const intent = parseMove(rest) ?? (/^[은는이가]/u.test(rest) ? parseMove(rest.slice(1)) : null);
   if (!intent) return null;
   // 지명 당시 구단명은 기존 렌더러가 그대로 표시한다. 연고 구단 대조에만 옛 이름을 쓴다.
@@ -124,13 +146,15 @@ export function transferFact(question: string, player: PlayerRef, nowMs: number)
 }
 
 // Only after the existing reason gate and document paths have yielded.
-export function transferReasonHold(player: PlayerRef, nowMs: number, askedTeam: string | null) {
+export function transferReasonHold(player: PlayerRef, nowMs: number, askedTeam: string | null, kind: "move" | "departure" | "method" | "other") {
   const verified = verifiedMove(player, nowMs);
   if (!verified) return null;
   const { row, from, to, source } = verified;
-  const scope = askedTeam && askedTeam !== to ? "질문하신 이동은 이 기록으로 확인할 수 없어요. " : "";
+  if (kind === "other") return { answer: "질문하신 결정의 사실관계와 이유는 현재 소속이나 이적 기록만으로 확인할 수 없어요. 해당 시점의 구단 발표와 선수 본인 인터뷰를 확인해 주세요.", sourceUrl: undefined };
+  const limitation = kind === "method" ? "이적 방식이나 계약 여부, 그 이유" : "이적 이유";
+  const scope = askedTeam && askedTeam !== (kind === "departure" ? from : to) ? "질문하신 이동은 이 기록으로 확인할 수 없어요. " : "";
   return {
-    answer: `${scope}확인된 이적은 ${player.name} 선수의 ${from} → ${to} 이동입니다. 구단 발표일은 ${row.announcedAt}입니다. 이 기록만으로는 이적 이유를 확인할 수 없어요.\n\n📄 출처: ${source.label}`,
+    answer: `${scope}확인된 이적은 ${player.name} 선수의 ${from} → ${to} 이동입니다. 구단 발표일은 ${row.announcedAt}입니다. 이 기록만으로는 ${limitation}를 확인할 수 없어요.\n\n📄 출처: ${source.label}`,
     sourceUrl: row.sourceUrl,
   };
 }

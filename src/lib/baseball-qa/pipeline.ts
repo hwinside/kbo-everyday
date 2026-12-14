@@ -1914,7 +1914,7 @@ export function asksTransferReason(
 function transferReasonKind(
   question: string, player: RagPlayerCandidate,
   recordKind: ReturnType<typeof resolveSeasonRecordIntent>["kind"], isDefinition: boolean,
-): false | "move" | "other" {
+): false | "move" | "departure" | "method" | "other" {
   if (recordKind !== "none" || isDefinition) return false;
   const text = question.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/[?!.~]+$/u, "");
   const name = player.name.normalize("NFKC").toLowerCase();
@@ -1937,8 +1937,10 @@ function transferReasonKind(
   if (!parts[1] && /^(?:갔|간)/u.test(parts[2])) return false;
   const action = parts[2].replace(/^재계약안하고(?=이적)/u, "")
     .replace(/^입단하게(?=됐|된)/u, "입단");
-  // A contract, release or first entry is not evidenced by a move.
-  const kind = /^(?:이적|팀|갔|간)/u.test(action) ? "move" : "other";
+  // A departure binds the named club to the origin, not the destination.
+  const kind = /^떠/u.test(action) ? "departure"
+    : /^(?:트레이드|계약)/u.test(action) ? "method"
+    : /^(?:이적|팀|갔|간)/u.test(action) ? "move" : "other";
   if (why === 1) {
     const verb = /^((?:이적|입단|(?:다년|재)?계약|트레이드|방출)[을를은는]?왜?(?:했|한|함|됐|된)|팀[을은]?왜?(?:옮겼|옮긴)|떠났|떠난|갔|간)(.*)$/u.exec(action);
     if (!verb) return false;
@@ -6603,7 +6605,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     : null);
 
   // 구단명과 함께 물으면 서술형 후보가 비기도 한다. 이 조회에만 단일 실명 결속을 허용한다.
-  const moveCandidate = enabledPlayerCandidate ?? (!statDefinition && deps.enablePlayerRag && /이적|합류|입단|갔|왔|옮겼|이동|트레이드|계약|소속|팀|구단/u.test(question)
+  const moveCandidate = enabledPlayerCandidate ?? (!statDefinition && deps.enablePlayerRag && /이적|합류|입단|갔|왔|옮겼|이동|트레이드|계약|소속|팀|구단|뛰어/u.test(question)
     ? resolveNamedPlayerCandidate(question, players) : null);
   if (moveCandidate) {
     const player = players.find(p => p.kboId === moveCandidate.entityId);
@@ -7512,8 +7514,8 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   // Only after news, team and player documents yield. A roster alone cannot establish motive.
   const reason = injuryPlayer && transferReasonKind(question, injuryPlayer, recordIntent.kind, !!statDefinition);
   if (injuryPlayer && reason) {
-    const player = reason === "move" ? players.find(p => p.kboId === injuryPlayer.entityId) : undefined;
-    const known = player && transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question));
+    const player = players.find(p => p.kboId === injuryPlayer.entityId);
+    const known = player && transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question), reason);
     const answer = known?.answer ?? "현재 소속만으로는 이적이나 계약이 실제로 있었는지, 왜 그런 결정을 했는지 확인할 수 없어요. 해당 시점의 구단 발표로 사실을, 선수나 구단의 인터뷰로 이유를 확인해 주세요.";
     await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
     return { status: 200, answer, source: "history_hold", remaining, ...(known ? { sourceUrl: known.sourceUrl } : {}) };

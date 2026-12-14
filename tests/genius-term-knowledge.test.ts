@@ -544,6 +544,39 @@ test('production roster ambiguous nickname asks for both players without team RA
   assert.equal(resolveUnboundName('기준이 타율', ROSTER_PLAYERS), null);
   assert.equal(resolveUnboundName('영웅이 영화 추천', ROSTER_PLAYERS), null);
 });
+test('a departure names the origin; a trade or contract is not proved by the move', async () => {
+  for (const [name, from, to, day] of [['정철원','롯데','키움','2026-11-20'], ['임지열','키움','롯데','2026-11-20'], ['구자욱','삼성','SSG','2026-12-03']]) {
+    for (const action of [`${from} 떠났어`, '트레이드됐어', `${to}랑 계약했어`]) {
+      const r = await askFact(`${name} 왜 ${action}`);
+      assert.equal(r.source, 'history_hold');
+      assert.ok(r.answer.includes(`${from} → ${to}`), r.answer);
+      assert.ok(r.answer.includes(day) && r.sourceUrl);
+      assert.doesNotMatch(r.answer, /실제로 있었는지|질문하신 이동은/);
+      if (!action.includes('떠났')) assert.match(r.answer, /방식.*계약.*이유.*확인/);
+    }
+  }
+  assert.match((await askFact('정철원 왜 키움 떠났어')).answer, /질문하신 이동은/);
+  for (const q of ['정철원 재계약 이유', '구자욱 방출 이유']) {
+    const r = await askFact(q);
+    assert.equal(r.source, 'history_hold');
+    assert.doesNotMatch(r.answer, /실제로 있었는지|→/);
+    assert.equal(r.sourceUrl, undefined);
+  }
+});
+
+test('field selection separates announcement, roster, draft and debut', async () => {
+  for (const q of ['이적 발표 언제였어', '이적 공식 발표 언제', '트레이드 발표 언제 났어', '이적 소식 언제 나왔어', '이적 언제 알려졌어', '어디 팀으로 갔어', '팀 바꿨어?', '어디로 갔대']) {
+    const r = await askFact(`정철원 ${q}`);
+    assert.match(r.answer, /롯데.*키움.*발표일.*2026-11-20/, q);
+    if (q.includes('트레이드')) assert.match(r.answer, /방식.*단정할 수 없/);
+  }
+  for (const q of ['프로 첫 팀', '첫 팀 어디였지', '신인 때 팀']) assert.match((await askFact(`정철원 ${q}`)).answer, /2018년.*두산/, q);
+  assert.match((await askFact('정철원 지금 어디서 뛰어')).answer, /현재 소속.*키움/);
+  for (const q of ['신인 때 팀 성적', '데뷔 팀', '프로 첫 팀 감독', '이적 소식 예상일', '이적 발표 언제 될까', '지금 어디서 뛰었어', '첫 팀 타율', '이적 후 팀 바꿨어']) {
+    assert.doesNotMatch((await askFact(`정철원 ${q}`)).answer, /2026-11-20|2018년.*두산/, q);
+  }
+});
+
 async function askFact(question: string, asOf = '2026-12-15T00:00:00+09:00') {
   const h = harness(false);
   h.deps.loadPlayers = async () => ROSTER_PLAYERS;
