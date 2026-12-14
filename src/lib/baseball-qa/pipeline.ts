@@ -1,3 +1,4 @@
+import { transferFact } from "./roster/transfer-fact";
 import { fieldingNotationDefinition } from "./fielding-notation";
 import { scanTemporalRefs } from "./stats/season-record";
 import { BASEBALL_RULES_INTRO, BASEBALL_TERMS_INTRO, BASEBALL_LEAGUE_PROMPT } from "./topic-introduction";
@@ -6591,6 +6592,19 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
         : null) ??
       draftContextCandidate)
     : null);
+
+  // 구단명과 함께 물으면 서술형 후보가 비기도 한다. 이 조회에만 단일 실명 결속을 허용한다.
+  const moveCandidate = enabledPlayerCandidate ?? (!statDefinition && deps.enablePlayerRag && /이적|합류|입단|갔/u.test(question)
+    ? resolveNamedPlayerCandidate(question, players) : null);
+  if (moveCandidate) {
+    const player = players.find(p => p.kboId === moveCandidate.entityId);
+    const fact = player && transferFact(question, player, (deps.now ?? Date.now)());
+    if (fact) {
+      const { answer, sourceUrl } = fact;
+      await deps.log({ userId, question, questionNorm, matchPath: "kbo_structured", answer, inputTokens: null, outputTokens: null });
+      return { status: 200, answer, source: "kbo_structured", sourceUrl, remaining };
+    }
+  }
 
   // 동명이인으로 선수를 특정 못 했으면 추측하지 않고 되묻는다 (하린아빠 2026-08-03).
   // ⚠️ **답변 전 단계**이므로 공식/선수 RAG·LLM·cache 어느 것도 소비하지 않는다.

@@ -43,6 +43,7 @@ import {
 } from "../../src/lib/baseball-qa/roster/draft";
 import { RAG_GROUNDED_SENTINEL } from "../../src/lib/baseball-qa/rag/retrieve";
 import { loadRosterPlayers } from "../../src/lib/baseball-qa/roster/load-roster-players";
+import { resolveAllowedSource, splitProvenanceForDisplay } from "../../src/lib/baseball-qa/genius-reply-provenance";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -172,6 +173,40 @@ async function main() {
 
   // ── 전제: 공식값이 실제로 로스터에 실려 있다 ─────────────────────────────────
   //   이게 없으면 아래 테스트는 "값이 없어서" 통과하는 것과 구분되지 않는다.
+  for (const [name, id, from, to, date, url] of [
+    ["정철원", "68242", "롯데", "키움", "2026-11-20", "https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743"],
+    ["임지열", "64340", "키움", "롯데", "2026-11-20", "https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743"],
+    ["구자욱", "62404", "삼성", "SSG", "2026-12-03", "https://www.ssglanders.com/media/news/detail?idx=19964"],
+  ]) {
+    const player = { name, kboId: id, team: to };
+    const askMove = async (q: string, offset = 0, ref = player) => {
+      const { deps, logs, calls } = makeDeps([ref], null);
+      deps.now = () => Date.parse(`${date}T00:00:00+09:00`) + offset;
+      const result = await answerQuestion("u-draft", q, deps);
+      return { result, logs, calls };
+    };
+    const fact = `${name} ${to} 입단했어?`;
+    for (const q of [fact, `${name} 언제 ${to}에 입단했나요?`, `${name} ${to} 이적 시점`]) {
+      const { result, logs, calls } = await askMove(q);
+      check(`공식 이동 사실: ${q}`, () => {
+        assert.equal(result.source, "kbo_structured");
+        assert.equal(result.sourceUrl, url);
+        const shown = splitProvenanceForDisplay(result.answer, result.sourceUrl);
+        assert.equal(shown.provenance?.url, url);
+        assert.equal(shown.provenance?.label, to === "SSG" ? "SSG 랜더스 공식 발표" : "키움 히어로즈 공식 발표");
+        assert.equal(resolveAllowedSource(url + "0"), null);
+        assert.ok(result.answer.includes(`${from}에서 ${to}`));
+        assert.ok(result.answer.includes(`발표일은 ${date}`));
+        assert.deepEqual(logs, ["kbo_structured"]);
+        assert.equal(calls.llm + calls.ragLlm, 0);
+      });
+    }
+    for (const { result } of [await askMove(fact, -1), await askMove(fact, 0, { ...player, kboId: "99999" }),
+      await askMove(`${name} ${from} 입단했어?`), await askMove(`${name} ${to} 입단 이유`),
+      await askMove(`${name} ${to} 신인 입단했어?`)]) {
+      check(`${name} 발표 전·다른 ID·이전 팀·동기·신인 제외`, () => assert.notEqual(result.sourceUrl, url));
+    }
+  }
   const chanGyu = players.find((player) => player.kboId === "61101");
   check("전제: 임찬규(61101) 공식 입단 정보가 로스터에 있다", () => {
     assert.ok(chanGyu, "임찬규가 로스터에 없다");
