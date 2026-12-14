@@ -4859,7 +4859,34 @@ export function matchGlossary(entries: GlossaryEntry[], question: string): Gloss
   const verified = verifiedDefinitionIndex.get(raw) ?? verifiedDefinitionIndex.get(key);
   if (verified && (key.length > 1 || raw === `${key}이란` || raw === `${key}란`
     || originalSpellingScope(question) !== question)) return verified;
-  return matchTopicIntroduction(question) ?? matchQuantityGlossary(entries, question);
+  return matchTopicIntroduction(question) ?? matchQuantityGlossary(entries, question)
+    ?? matchJointDefinition(entries, question);
+}
+
+// A joint definition is reviewed independently of its two operands. Do not
+// compose arbitrary answers or interpret a shared substring as a term.
+const jointDefinitions = [
+  { operands: ["볼넷", "몸에 맞는 공"], term: "사사구", alias: "볼넷과 몸에 맞는 공" },
+];
+
+function matchJointDefinition(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
+  const text = question.normalize("NFKC").trim().toLowerCase().replace(/[?!.？]+$/u, "").replace(/\s+/gu, "");
+  const request = text.match(/^([가-힣a-z0-9]+?)(?:(?:의|은|는)?차이(?:점)?(?:가|는|은|를)?(?:뭐야|뭔가요|뭐예요|알려줘|알려주세요|설명해줘)?|(?:은|는|이|가)?(?:어떻게|뭐가)달라(?:요)?)$/u);
+  if (!request) return null;
+  const parts = request[1].split(/이랑|랑|하고|와|과|vs/u);
+  if (parts.length !== 2 || parts.some(part => part.length < 2)) return null;
+
+  // 빈볼 describes intent, not simply a hit batter. Its dictionary alias
+  // must not make it a synonym in a comparison.
+  if (parts.includes("빈볼")) return null;
+  const owners = parts.map(part => entries.filter(entry =>
+    [entry.term, ...entry.aliases].some(name => normalizeKey(name) === part)));
+  if (owners.some(matches => matches.length !== 1)) return null;
+  const terms = new Set(owners.map(([entry]) => entry.term));
+  const joint = jointDefinitions.find(def => terms.size === 2 && def.operands.every(term => terms.has(term)));
+  if (!joint) return null;
+  const matches = entries.filter(entry => entry.term === joint.term && entry.aliases.includes(joint.alias));
+  return matches.length === 1 && matches[0].answer.trim() ? matches[0] : null;
 }
 
 function matchQuantityGlossary(entries: GlossaryEntry[], question: string): GlossaryEntry | null {

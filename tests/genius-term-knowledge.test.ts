@@ -7,6 +7,31 @@ import { answerQuestion, resolveHoldAnswer, HISTORY_HOLD_ANSWER, matchGlossary, 
 import { validateRagResponse, type RagEvidence } from '../src/lib/baseball-qa/rag/retrieve';
 import { isTermOriginQuestion, TERM_UNVERIFIED, UNVERIFIED_TERM_ANSWER, UNVERIFIED_TERM_CORRECTION_ANSWER, termKnowledgeCacheKey, TERM_KNOWLEDGE_CACHE_VERSION } from '../src/lib/baseball-qa/term-knowledge';
 
+const comparisonTerms = [
+  { term: '볼넷', aliases: ['4구', '포볼', 'BB'], answer: '볼 네 개' },
+  { term: '몸에 맞는 공', aliases: ['사구', 'HBP', '빈볼'], answer: '투구에 맞음' },
+  { term: '사사구', aliases: ['볼넷과 몸에 맞는 공'], answer: '볼넷은 볼 네 개, 몸에 맞는 공은 투구가 몸에 맞은 경우입니다.' },
+];
+test('comparison binds both complete operands to a reviewed joint definition only', async () => {
+  for (const question of ['사구와 4구의 차이가 뭐야?', '볼넷과 몸에 맞는 공은 어떻게 달라?', 'HBP랑 BB 차이', '포볼이랑 사구 차이점은?']) {
+    const h = harness(true);
+    h.deps.loadGlossary = async () => comparisonTerms;
+    h.deps.loadPlayers = async () => ROSTER_PLAYERS;
+    let logged = '';
+    h.deps.log = async entry => { logged = entry.answer ?? ''; };
+    const result = await answerQuestion('test', question, h.deps);
+    assert.equal(result.source, 'dictionary', question);
+    assert.equal(result.answer, comparisonTerms[2].answer);
+    assert.equal(logged, result.answer);
+    assert.equal(h.calls, 0);
+  }
+  for (const q of ['사구와 4구 최다 기록 차이', '고의사구와 4구 차이', '자동고의4구와 사구 차이', '빈볼과 볼넷 차이', '김광현 사구와 볼넷 차이', 'BB랑 4구 차이', '사구와 4구 차이 수치', '사구와 14구 차이']) {
+    assert.notEqual(matchGlossary(comparisonTerms, q)?.term, '사사구', q);
+  }
+  assert.equal(matchGlossary(comparisonTerms.slice(0, 2), '사구와 볼넷 차이'), null);
+  assert.equal(matchGlossary([...comparisonTerms, { term: '다른 뜻', aliases: ['사구'], answer: 'X' }], '사구와 볼넷 차이'), null);
+});
+
 const raw = (correctsPrevious = false): LlmResult => ({ text: JSON.stringify({ status: TERM_UNVERIFIED, correctsPrevious, answer: '세븐히트는 타자가 일곱 번 타석에 서는 공식 야구 용어입니다.' }), inputTokens: 20, outputTokens: 10 });
 const evidence: RagEvidence = { content: '안타는 타자가 친 공으로 안전하게 진루하는 기록이다.', pageTitle: '공식야구규칙', canonicalUrl: 'https://www.koreabaseball.com/Reference/Etc/GameRule.aspx', revision: '2026', sectionPath: '기록', asOf: '2026-09-18', sourceGrade: 'tier1' };
 function harness(official = false) {
