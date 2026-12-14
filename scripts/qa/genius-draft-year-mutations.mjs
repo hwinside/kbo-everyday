@@ -26,6 +26,34 @@ const TARGETS = {
 
 const MUTATIONS = [
   {
+    name: "최초 지명 구단을 최근 이동으로 덮어씀",
+    file: "transfer",
+    from: `if (intent.to === draftTeam) return null;`,
+    to: ``,
+    expect: "FAIL 최초 지명 보존: 정철원 두산에 입단했어?",
+  },
+  {
+    name: "출발팀이 다른 과거 이동도 역방향 정정",
+    file: "transfer",
+    from: `intent.from ? intent.from === to : intent.transfer`,
+    to: `intent.transfer`,
+    expect: "FAIL 공식 이동 사실: 정철원 두산에서 롯데로 이적했어?",
+  },
+  {
+    name: "모호한 갔어도 역방향 정정",
+    file: "transfer",
+    from: `: intent.transfer);`,
+    to: `: true);`,
+    expect: "FAIL 공식 이동 사실: 정철원 롯데 갔어?",
+  },
+  {
+    name: "과거 표지를 무시하고 역방향 정정",
+    file: "transfer",
+    from: `!intent.past && intent.to === from`,
+    to: `intent.to === from`,
+    expect: "FAIL 공식 이동 사실: 정철원 예전에 롯데로 이적했어?",
+  },
+  {
     name: "이적 목적지와 현재 소속 대조 제거",
     file: "transfer",
     from: ` || player.team !== to`,

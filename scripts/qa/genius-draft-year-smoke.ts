@@ -173,6 +173,25 @@ async function main() {
     return { result, logs, calls };
   };
 
+  for (const [name, entry, variants] of [
+    ["정철원", "2018년에 두산", ["두산에 입단했어?", "두산으로 입단했어?", "두산 입단 언제야", "베어스에 입단했어?"]],
+    ["구자욱", "2012년에 삼성", ["삼성에 입단했어?", "삼성 입단했어?", "삼성 입단 날짜", "라이온즈에 입단했어?"]],
+    ["임지열", "2014년에 넥센", ["키움에 입단했어?", "히어로즈에 입단했어?"]],
+  ] as const) {
+    for (const phrase of variants) {
+      const q = `${name} ${phrase}`;
+      const { deps, calls } = makeDeps(players, null);
+      deps.now = () => Date.parse("2026-12-14T09:00Z");
+      const result = await answerQuestion("u-draft", q, deps);
+      check(`최초 지명 보존: ${q}`, () => {
+        assert.equal(result.source, "kbo_structured");
+        assert.ok(result.answer.includes(`${entry}에 입단했습니다`));
+        assert.doesNotMatch(result.answer, /이번 발표|이적했습니다/u);
+        assert.equal(calls.llm + calls.ragLlm, 0);
+      });
+    }
+  }
+
   // ── 전제: 공식값이 실제로 로스터에 실려 있다 ─────────────────────────────────
   //   이게 없으면 아래 테스트는 "값이 없어서" 통과하는 것과 구분되지 않는다.
   for (const [name, id, from, to, date, url] of [
@@ -191,8 +210,13 @@ async function main() {
     const alias = to === "키움" ? "히어로즈" : to === "롯데" ? "자이언츠" : "랜더스";
     const dest = to === "키움" ? "키움으로" : `${to}로`;
     const reverse = from === "키움" ? "키움으로" : `${from}로`;
-    const corrections = [`${name} ${reverse} 이적했어?`, `${name} ${to}에서 ${reverse} 이적했어?`,
-      `${name} 한화로 트레이드됐어?`, `${name} ${from} 입단했어?`];
+    const corrections = [`${name} ${reverse} 이적했어?`, `${name} ${to}에서 ${reverse} 이적했어?`];
+    const uncertain = [`${name} 한화로 트레이드됐어?`, `${name} ${from} 갔어?`,
+      `${name} 예전에 ${reverse} 이적했어?`, `${name} 한화에서 ${reverse} 이적했어?`,
+      `${name} 한화에서 ${dest} 이적했어?`, `${name} ${from}에서 한화로 이적했어?`,
+      `${name} 2022년에 ${reverse} 이적했어?`, `${name} ${reverse} 갔어?`,
+      `${name} 예전에 ${to}에서 ${reverse} 이적했어?`];
+    if (id === "68242") uncertain.push("정철원 두산에서 롯데로 이적했어?", "정철원 롯데에 입단했어?");
     for (const q of [fact, `${name} 언제 ${to}에 입단했나요?`, `${name} ${to} 이적 시점`,
       `${name} 트레이드로 ${to}에 입단했어?`, `${name} 이적했어?`, `${name} 어디로 이적했어?`,
       `${name} 지금 어느 팀이야`, `${name} 현재 소속팀이 어디야?`, `${name} 어디로 갔어?`,
@@ -200,7 +224,7 @@ async function main() {
       `${name} 어디로 트레이드 됐나요?`, `${name} 어느 팀으로 옮겼어?`, `${name} 이적한 팀이 어디야?`,
       `${name} ${from}에서 ${dest} 이적했어?`, `${name} ${dest} 트레이드됐어?`,
       `${name} FA로 ${to} 이적했어?`, `${name} ${to} 이적 맞아?`, `${name} ${to}랑 계약했어?`,
-      ...corrections]) {
+      ...corrections, ...uncertain]) {
       const { result, logs, calls } = await askMove(q);
       check(`공식 이동 사실: ${q}`, () => {
         assert.equal(result.source, "kbo_structured");
@@ -212,6 +236,7 @@ async function main() {
         assert.ok(result.answer.includes(`${from}에서 ${to}`));
         assert.ok(result.answer.includes(`발표일은 ${date}`));
         assert.equal(result.answer.includes("이번 발표와 다릅니다"), corrections.includes(q));
+        assert.equal(result.answer.includes("질문하신 이동은 이 발표만으로 확인할 수 없습니다"), uncertain.includes(q));
         if (/어느 팀이야|현재 소속팀/.test(q)) assert.ok(result.answer.includes(`현재 소속은 ${to}`));
         if (/트레이드|FA|계약/.test(q)) assert.ok(result.answer.includes("단정할 수 없습니다"));
         assert.doesNotMatch(result.answer, /입단했습니다|이적한 적이 없|트레이드|FA|계약했습니다/u);
