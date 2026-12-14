@@ -544,3 +544,52 @@ test('production roster ambiguous nickname asks for both players without team RA
   assert.equal(resolveUnboundName('기준이 타율', ROSTER_PLAYERS), null);
   assert.equal(resolveUnboundName('영웅이 영화 추천', ROSTER_PLAYERS), null);
 });
+async function askFact(question: string, asOf = '2026-12-15T00:00:00+09:00') {
+  const h = harness(false);
+  h.deps.loadPlayers = async () => ROSTER_PLAYERS;
+  h.deps.enablePlayerRag = true;
+  h.deps.searchRag = async () => [];
+  h.deps.callRagLlm = async () => { throw new Error('empty evidence'); };
+  h.deps.now = () => Date.parse(asOf);
+  let logged = '';
+  h.deps.log = async e => { logged = e.answer ?? ''; };
+  const r = await answerQuestion('test', question, h.deps);
+  assert.equal(logged, r.answer);
+  return { ...r, calls: h.calls };
+}
+
+test('one identity, separate first entry, announcement and unsupported motive', async () => {
+  for (const q of ['정철원 이적 발표 언제 났어?', '정철원은 언제 이적 발표가 났어?', '정철원 이적 발표일 알려줘', '정철원 이적 발표일은 언제야?']) {
+    const r = await askFact(q);
+    assert.equal(r.source, 'kbo_structured', q);
+    assert.match(r.answer, /롯데.*키움.*발표일.*2026-11-20/);
+    assert.ok(r.sourceUrl?.includes('22743'));
+    assert.equal(r.calls, 0);
+  }
+  for (const q of ['정철원 어디 갔어?', '정철원 팀 옮겼어?', '정철원 키움 왔어?']) {
+    const r = await askFact(q);
+    assert.match(r.answer, /롯데.*키움.*2026-11-20/, q);
+  }
+  const other = await askFact('구자욱 롯데로 왜 이적했어?');
+  assert.match(other.answer, /질문하신 이동은.*확인할 수 없/);
+  assert.doesNotMatch(other.answer, /→ 롯데/);
+  for (const q of ['정철원 첫 팀 어디야?', '정철원 최초 소속팀', '정철원 두산 입단 언제야']) {
+    const r = await askFact(q);
+    assert.match(r.answer, /2018년.*두산/, q);
+    assert.doesNotMatch(r.answer, /키움|데뷔/);
+  }
+  for (const q of ['정철원 이적 이유가 뭐야?', '구자욱이 왜 이적했어?', '임지열 이적 배경 알려줘', '구자욱이 왜 팀을 옮겼어?', '임지열 왜 롯데 갔어?', '정철원 키움 이적한 이유']) {
+    const r = await askFact(q);
+    assert.equal(r.source, 'history_hold');
+    assert.match(r.answer, /이적.*발표일.*2026-.*이유.*확인/);
+    assert.doesNotMatch(r.answer, /실제로 있었는지/);
+    assert.ok(r.sourceUrl);
+    assert.equal(r.calls, 0);
+  }
+  for (const q of ['정철원 이적 발표 예상일', '정철원 데뷔 팀', '정철원 이적 발표 후 성적', '정철원 첫 팀 타율', '정철원 이적 계약일', '정철원과 임지열 이적 발표일']) {
+    assert.doesNotMatch((await askFact(q)).answer, /2026-11-20|2018년에 두산/, q);
+  }
+  for (const q of ['정철원 이적 발표일', '정철원 이적 이유가 뭐야?']) {
+    assert.doesNotMatch((await askFact(q, '2026-11-19T23:59:59+09:00')).answer, /2026-11-20/);
+  }
+});

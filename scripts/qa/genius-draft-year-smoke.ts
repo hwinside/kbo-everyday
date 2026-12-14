@@ -263,7 +263,16 @@ async function main() {
         }
       });
     }
-    for (const tail of ["이적했어야", "이적하면", "이적할까", "이적 안 했어", "이적 후 성적", "이적 연봉", "이적한 이유",
+    const reason = await askMove(`${name} ${to} 이적한 이유`);
+    check(`${name} 이적 사실은 확인하고 이유만 보류`, () => {
+      assert.equal(reason.result.source, "history_hold");
+      assert.equal(reason.result.sourceUrl, url);
+      assert.ok(reason.result.answer.includes(`${from} → ${to}`));
+      assert.ok(reason.result.answer.includes(date));
+      assert.match(reason.result.answer, /이적 이유를 확인할 수 없/);
+      assert.deepEqual(reason.logs, ["history_hold"]);
+    });
+    for (const tail of ["이적했어야", "이적하면", "이적할까", "이적 안 했어", "이적 후 성적", "이적 연봉",
       "이적 기사", "이적 루머", "신인 입단", "계약금", "이적했어? 그리고 홈런 몇 개", "노시환 이적했어?"]) {
       const { result } = await askMove(`${name} ${to} ${tail}`);
       check(`${name} 이동 단일 의도 아님: ${tail}`, () => assert.notEqual(result.sourceUrl, url));

@@ -1,4 +1,4 @@
-import { transferFact } from "./roster/transfer-fact";
+import { transferFact, transferReasonHold } from "./roster/transfer-fact";
 import { fieldingNotationDefinition } from "./fielding-notation";
 import { scanTemporalRefs } from "./stats/season-record";
 import { BASEBALL_RULES_INTRO, BASEBALL_TERMS_INTRO, BASEBALL_LEAGUE_PROMPT } from "./topic-introduction";
@@ -1037,7 +1037,7 @@ export interface QaResult {
   /** `source === "question_correction"` 일 때만. 선택 전에는 절대 재라우팅하지 않는다. */
   correctionOptions?: string[];
   /**
-   * 근거 문서 링크. `source === "rag"` 일 때만 채워진다.
+   * 근거 문서 링크. RAG 또는 검증된 구단 발표(이적 사실·이유 보류)에 사용한다.
    * 본문에는 `📄 출처: 나무위키` 표시명만 있고, 호출부(server.ts)가 이 URL 을 payload 로 실어
    * 클라가 그 문구에 하이퍼링크를 씌운다 (하린아빠 2026-08-05 P0).
    */
@@ -1908,6 +1908,13 @@ export function asksTransferReason(
   question: string, player: RagPlayerCandidate,
   recordKind: ReturnType<typeof resolveSeasonRecordIntent>["kind"], isDefinition: boolean,
 ): boolean {
+  return !!transferReasonKind(question, player, recordKind, isDefinition);
+}
+
+function transferReasonKind(
+  question: string, player: RagPlayerCandidate,
+  recordKind: ReturnType<typeof resolveSeasonRecordIntent>["kind"], isDefinition: boolean,
+): false | "move" | "other" {
   if (recordKind !== "none" || isDefinition) return false;
   const text = question.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/[?!.~]+$/u, "");
   const name = player.name.normalize("NFKC").toLowerCase();
@@ -1930,17 +1937,19 @@ export function asksTransferReason(
   if (!parts[1] && /^(?:갔|간)/u.test(parts[2])) return false;
   const action = parts[2].replace(/^재계약안하고(?=이적)/u, "")
     .replace(/^입단하게(?=됐|된)/u, "입단");
+  // A contract, release or first entry is not evidenced by a move.
+  const kind = /^(?:이적|팀|갔|간)/u.test(action) ? "move" : "other";
   if (why === 1) {
     const verb = /^((?:이적|입단|(?:다년|재)?계약|트레이드|방출)[을를은는]?왜?(?:했|한|함|됐|된)|팀[을은]?왜?(?:옮겼|옮긴)|떠났|떠난|갔|간)(.*)$/u.exec(action);
     if (!verb) return false;
     const [, stem, ending] = verb;
-    if (stem.endsWith("함")) return ending === "";
+    if (stem.endsWith("함")) return ending === "" && kind;
     if (/(?:한|된|옮긴|떠난|간)$/u.test(stem)) {
-      return /^(?:거야|건가요|거예요|거지)$/u.test(ending);
+      return /^(?:거야|건가요|거예요|거지)$/u.test(ending) && kind;
     }
-    return /^(?:어|지|죠|니|냐|나요|습니까|을까|대|음|는지(?:좀)?(?:알려줘|설명해줘|알려주세요)?)요?$/u.test(ending);
+    return /^(?:어|지|죠|니|냐|나요|습니까|을까|대|음|는지(?:좀)?(?:알려줘|설명해줘|알려주세요)?)요?$/u.test(ending) && kind;
   }
-  return why === 0 && /^(?:(?:이적|입단|(?:다년|재)?계약|트레이드|방출)(?:한|된)?|팀을?옮긴|떠난|간)(?:이유|사유|배경|까닭)[이가은는을를]?(?:좀)?(?:뭐야|뭐예요|뭔가요|궁금해요?|알려줘요?|설명해줘요?|알려주세요|설명해주세요)?$/u.test(action);
+  return why === 0 && /^(?:(?:이적|입단|(?:다년|재)?계약|트레이드|방출)(?:한|된)?|팀을?옮긴|떠난|간)(?:이유|사유|배경|까닭)[이가은는을를]?(?:좀)?(?:뭐야|뭐예요|뭔가요|궁금해요?|알려줘요?|설명해줘요?|알려주세요|설명해주세요)?$/u.test(action) && kind;
 }
 
 /**
@@ -6594,7 +6603,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     : null);
 
   // 구단명과 함께 물으면 서술형 후보가 비기도 한다. 이 조회에만 단일 실명 결속을 허용한다.
-  const moveCandidate = enabledPlayerCandidate ?? (!statDefinition && deps.enablePlayerRag && /이적|합류|입단|갔|옮겼|이동|트레이드|계약|소속|팀|구단/u.test(question)
+  const moveCandidate = enabledPlayerCandidate ?? (!statDefinition && deps.enablePlayerRag && /이적|합류|입단|갔|왔|옮겼|이동|트레이드|계약|소속|팀|구단/u.test(question)
     ? resolveNamedPlayerCandidate(question, players) : null);
   if (moveCandidate) {
     const player = players.find(p => p.kboId === moveCandidate.entityId);
@@ -7501,10 +7510,13 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   }
 
   // Only after news, team and player documents yield. A roster alone cannot establish motive.
-  if (injuryPlayer && asksTransferReason(question, injuryPlayer, recordIntent.kind, !!statDefinition)) {
-    const answer = "현재 소속만으로는 이적이나 계약이 실제로 있었는지, 왜 그런 결정을 했는지 확인할 수 없어요. 해당 시점의 구단 발표로 사실을, 선수나 구단의 인터뷰로 이유를 확인해 주세요.";
+  const reason = injuryPlayer && transferReasonKind(question, injuryPlayer, recordIntent.kind, !!statDefinition);
+  if (injuryPlayer && reason) {
+    const player = reason === "move" ? players.find(p => p.kboId === injuryPlayer.entityId) : undefined;
+    const known = player && transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question));
+    const answer = known?.answer ?? "현재 소속만으로는 이적이나 계약이 실제로 있었는지, 왜 그런 결정을 했는지 확인할 수 없어요. 해당 시점의 구단 발표로 사실을, 선수나 구단의 인터뷰로 이유를 확인해 주세요.";
     await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
-    return { status: 200, answer, source: "history_hold", remaining };
+    return { status: 200, answer, source: "history_hold", remaining, ...(known ? { sourceUrl: known.sourceUrl } : {}) };
   }
 
   // ③ 동일질문 캐시 (토큰 0). 맥락 의존 질문은 global 캐시를 read도 write도 하지 않는다
