@@ -4863,30 +4863,57 @@ export function matchGlossary(entries: GlossaryEntry[], question: string): Gloss
     ?? matchJointDefinition(entries, question);
 }
 
-// A joint definition is reviewed independently of its two operands. Do not
-// compose arbitrary answers or interpret a shared substring as a term.
-const jointDefinitions = [
-  { operands: ["볼넷", "몸에 맞는 공"], term: "사사구", alias: "볼넷과 몸에 맞는 공" },
-];
-
+// Comparison is a relation, not a list of question templates. Mask both
+// operands first, then account for the rest of the input. Never drop a
+// qualifier (a player, count, season, stat or third term) to force a match.
 function matchJointDefinition(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
-  const text = question.normalize("NFKC").trim().toLowerCase().replace(/[?!.？]+$/u, "").replace(/\s+/gu, "");
-  const request = text.match(/^([가-힣a-z0-9]+?)(?:(?:의|은|는)?차이(?:점)?(?:가|는|은|를)?(?:뭐야|뭔가요|뭐예요|알려줘|알려주세요|설명해줘)?|(?:은|는|이|가)?(?:어떻게|뭐가)달라(?:요)?)$/u);
-  if (!request) return null;
-  const parts = request[1].split(/이랑|랑|하고|와|과|vs/u);
-  if (parts.length !== 2 || parts.some(part => part.length < 2)) return null;
+  const text = normalizeKey(question);
+  if (!/차이|비교|다르|다른|달라|vs/u.test(text) || /[^가-힣a-z0-9]/u.test(text)) return null;
 
-  // 빈볼 describes intent, not simply a hit batter. Its dictionary alias
-  // must not make it a synonym in a comparison.
-  if (parts.includes("빈볼")) return null;
-  const owners = parts.map(part => entries.filter(entry =>
-    [entry.term, ...entry.aliases].some(name => normalizeKey(name) === part)));
-  if (owners.some(matches => matches.length !== 1)) return null;
-  const terms = new Set(owners.map(([entry]) => entry.term));
-  const joint = jointDefinitions.find(def => terms.size === 2 && def.operands.every(term => terms.has(term)));
-  if (!joint) return null;
-  const matches = entries.filter(entry => entry.term === joint.term && entry.aliases.includes(joint.alias));
-  return matches.length === 1 && matches[0].answer.trim() ? matches[0] : null;
+  // Only explicit two-term aliases on a reviewed entry can supply the answer.
+  // Resolve the alias against canonical terms, not arbitrary substrings.
+  const owners = new Map<string, GlossaryEntry | null>();
+  const pairs: { entry: GlossaryEntry; operands: string[] }[] = [];
+  for (const entry of entries) {
+    for (const name of [entry.term, ...entry.aliases]) {
+      const pair = name !== entry.term && name.match(/^(.+)(?:과|와)\s+(.+)$/u);
+      if (pair) {
+        pairs.push({ entry, operands: pair.slice(1).map(normalizeKey) });
+        continue;
+      }
+      const key = normalizeKey(name);
+      if (key.length < 2) continue;
+      owners.set(key, owners.has(key) && owners.get(key) !== entry ? null : entry);
+    }
+  }
+  const names = [...owners.keys()].filter(key => text.includes(key)).sort((a, b) => b.length - a.length);
+  const terms: GlossaryEntry[] = [];
+  let rest = "";
+  for (let i = 0; i < text.length;) {
+    const name = names.find(key => text.startsWith(key, i));
+    if (!name) { rest += text[i++]; continue; }
+    const owner = owners.get(name);
+    // 빈볼 implies intent; not every hit batter is intentional.
+    if (!owner || name === "빈볼") return null;
+    terms.push(owner);
+    rest += "@";
+    i += name.length;
+  }
+  if (terms.length !== 2 || terms[0] === terms[1]) return null;
+
+  // Reuse the shared question normalizer for request endings. Only function
+  // words and comparison morphology may remain around the masked operands.
+  const relation = rest.replace(/차이점?|비교|다르|다른|달라|vs/gu, "#");
+  if (!relation.includes("#")) return null;
+  const residue = normalizeQuestion(relation.replace(/머야/gu, "뭐야"))
+    .replace(/이랑|하고|랑|와|과|어떻게|무슨|뭐가|뭐|거야|좀|[@#은는이가의를을데야]/gu, "");
+  if (residue) return null;
+  const matches = pairs.filter(({ entry, operands }) => !terms.includes(entry)
+    && operands[0] !== operands[1] && operands.every(key => {
+      const owner = owners.get(key);
+      return owner && normalizeKey(owner.term) === key && terms.includes(owner);
+    }));
+  return matches.length === 1 && matches[0].entry.answer.trim() ? matches[0].entry : null;
 }
 
 function matchQuantityGlossary(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
