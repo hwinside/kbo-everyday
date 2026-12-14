@@ -1913,7 +1913,12 @@ export function asksTransferReason(
   if (!text.includes(name) || /[@#]/u.test(text)) return false;
   const request = text.replace(name, "@").replace(/어째서|무슨이유로|뭐때문에|무엇때문에/gu, "왜");
   const team = TRANSFER_TEAMS.find(word => request.includes(word));
-  const pattern = team ? request.replace(team, "#") : request;
+  const named = team ? request.replace(team, "#") : request;
+  // 입단 앞의 방식만 걷어낸다. 구단·왜는 원래 자리에 두고 아래에서 문장 전체를 검사한다.
+  // FA 선언·계약 조건 등 다른 말이 끼면 지우지 않는다.
+  const pattern = named.replace(
+    /(?:트레이드(?:돼|되어)|(?:fa|프리에이전트|트레이드|자유계약)(?:계약)?(?:으로|로)?)(?=왜?(?:#(?:으로|로|에)?왜?)?입단)/u, "",
+  );
   // Accept 왜 before the subject, around the destination, or after the action noun.
   // The 이 of 이적 is not a subject particle when spaces have been stripped.
   const parts = /^왜?@(?:선수)?(?:이(?!적)|[가은는의])?왜?(?:fa로?왜?)?(#(?:으로|로|와|과|이?랑|하고|에|을|를)?)?왜?(.+)$/u.exec(pattern);
@@ -1922,8 +1927,8 @@ export function asksTransferReason(
 
   // Going somewhere is not a transfer without a club (e.g. going to the minors).
   if (!parts[1] && /^(?:갔|간)/u.test(parts[2])) return false;
-  // 구단명 뒤에도 입단 방식이 올 수 있다. 동기 질문의 어미 검사는 그대로 둔다.
-  const action = parts[2].replace(/^재계약안하고(?=이적)|^(?:fa로|트레이드로|자유계약으로)(?=입단)/u, "");
+  const action = parts[2].replace(/^재계약안하고(?=이적)/u, "")
+    .replace(/^입단하게(?=됐|된)/u, "입단");
   if (why === 1) {
     const verb = /^((?:이적|입단|(?:다년|재)?계약|트레이드|방출)[을를은는]?왜?(?:했|한|함|됐|된)|팀[을은]?왜?(?:옮겼|옮긴)|떠났|떠난|갔|간)(.*)$/u.exec(action);
     if (!verb) return false;
