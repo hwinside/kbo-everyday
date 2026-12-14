@@ -1922,7 +1922,8 @@ export function asksTransferReason(
 
   // Going somewhere is not a transfer without a club (e.g. going to the minors).
   if (!parts[1] && /^(?:갔|간)/u.test(parts[2])) return false;
-  const action = parts[2].replace(/^재계약안하고(?=이적)/u, "");
+  // 구단명 뒤에도 입단 방식이 올 수 있다. 동기 질문의 어미 검사는 그대로 둔다.
+  const action = parts[2].replace(/^재계약안하고(?=이적)|^(?:fa로|트레이드로|자유계약으로)(?=입단)/u, "");
   if (why === 1) {
     const verb = /^((?:이적|입단|(?:다년|재)?계약|트레이드|방출)[을를은는]?왜?(?:했|한|함|됐|된)|팀[을은]?왜?(?:옮겼|옮긴)|떠났|떠난|갔|간)(.*)$/u.exec(action);
     if (!verb) return false;
@@ -7424,7 +7425,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       // 지명 정보는 입단 동기의 근거가 아니다. 앞선 기사·구단 답은 유지하고
       // 기존 즉답 경로에서 별도의 검색이나 모델 호출을 추가하지 않는다.
       if (asksTransferReason(question, playerCandidate, recordIntent.kind, !!statDefinition)) {
-        const answer = "신인 지명 기록만으로는 입단 이유를 알 수 없어요. 선수가 그 팀을 선택한 이유는 본인 인터뷰에서, 구단이 영입한 이유는 구단 발표에서 확인해 주세요.";
+        const answer = "입단 이유를 확인할 근거가 부족해요. 선수의 입장은 본인 인터뷰에서, 구단의 영입 배경은 구단 발표에서 확인해 주세요.";
         await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
         return { status: 200, answer, source: "history_hold", remaining };
       }

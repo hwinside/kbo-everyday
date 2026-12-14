@@ -212,6 +212,22 @@ async function main() {
     });
   }
 
+  for (const question of [
+    "김도영은 왜 FA로 입단했나요?",
+    "김도영이 왜 LG에 FA로 입단했어?",
+    "김도영 트레이드로 입단 이유",
+    "김도영 자유계약으로 입단 배경 알려줘",
+  ]) {
+    await checkAsync(`${question} → 입단 경위·선수 선택을 단정하지 않음`, async () => {
+      const { result, logs, calls } = await ask(question);
+      assert.equal(result.source, "history_hold");
+      assert.match(result.answer, /입단 이유.*본인 인터뷰.*구단 발표/);
+      assert.doesNotMatch(result.answer, /신인|지명|선택한|\d{4}년/);
+      assert.deepEqual(logs, ["history_hold"]);
+      assert.equal(calls.llm + calls.ragLlm, 0);
+    });
+  }
+
   // ── ② 공식값이 없으면 지어내지 않는다 (fail-close) ──────────────────────────
   await checkAsync("공식 입단 정보가 없으면 구체적으로 없다고 말한다", async () => {
     const stripped = players.map((player) =>
