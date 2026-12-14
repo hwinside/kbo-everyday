@@ -417,6 +417,19 @@ async function main() {
     }
   });
 
+  await checkAsync("공백이 있는 등록명도 지명 순위와 성적 순위를 구별한다", async () => {
+    const roster = players.map((row) => row.kboId === "61101" ? { ...row, name: "테스트 선수명" } : row);
+    const { result } = await ask("테스트 선수명 지명 순위 알려줘", roster);
+    assert.equal(result.source, "kbo_structured", "공백 등록명 지명 누락");
+    assert.match(result.answer, /테스트 선수명.*2011년 LG 1라운드 2순위/);
+    const missing = roster.map((row) => row.kboId === "61101" ? { ...row, draft: undefined } : row);
+    const { result: hold } = await ask("테스트 선수명 드래프트 순위는?", missing);
+    assert.equal(hold.source, "unsure");
+    assert.equal(hold.answer, "테스트 선수명 선수의 지명 순번을 확인할 수 없습니다.");
+    const { result: rank } = await ask("테스트 선수명 순위", roster);
+    assert.doesNotMatch(rank.answer, /지명|1라운드/);
+  });
+
   await checkAsync("혼합 요청과 다른 순위는 지명 기록으로 가로채지 않는다", async () => {
     const { result: ambiguous } = await ask("김동현 드래프트 순위는?");
     assert.equal(ambiguous.source, "player_picker", "동명이인 지명 확인 누락");

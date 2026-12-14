@@ -106,8 +106,8 @@ export function parseDraftLabel(
  * another metric, a prediction, or a different event (e.g. 2차 드래프트). */
 export function asksPlayerDraftRank(question: string, name: string): boolean {
   const compact = question.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
-  const subject = name.normalize("NFKC").toLowerCase();
-  if (!compact.startsWith(subject)) return false;
+  const subject = name.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  if (!subject || !compact.startsWith(subject)) return false;
   const request = compact.slice(subject.length);
   if (!/순위|순번/.test(request) || !/드래프트|입단|지명(?!타자)|뽑혔/.test(request)) return false;
   const terms = request

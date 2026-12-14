@@ -25,6 +25,13 @@ const TARGETS = {
 
 const MUTATIONS = [
   {
+    name: "등록명 안의 공백을 질문과 다르게 처리",
+    file: "draft",
+    from: `const subject = name.normalize("NFKC").toLowerCase().replace(/\\s+/g, "");`,
+    to: `const subject = name.normalize("NFKC").toLowerCase();`,
+    expect: "공백 등록명 지명 누락",
+  },
+  {
     name: "순위 질문에서 라운드 동시 요청을 누락",
     file: "draft",
     from: `const request = compact.slice(subject.length);`,
