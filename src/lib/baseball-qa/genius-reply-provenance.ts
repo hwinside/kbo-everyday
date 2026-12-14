@@ -11,6 +11,8 @@
  * **표시에서만** 뺀다.
  */
 
+import reviewedTransfers from "../constants/reviewed-transfer-sources.json";
+
 export const PROVENANCE_LABELS = {
   heroes: "키움 히어로즈 공식 발표",
   landers: "SSG 랜더스 공식 발표",
@@ -68,11 +70,8 @@ export interface DisplayProvenance {
 export function resolveAllowedSource(rawUrl: string | null | undefined): DisplayProvenance | null {
   if (!rawUrl) return null;
   // 구단 사이트 전체가 아니라 직접 확인한 공식 발표 원문만 허용한다.
-  if (rawUrl === "https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743") {
-    return { label: PROVENANCE_LABELS.heroes, url: rawUrl };
-  }
-  if (rawUrl === "https://www.ssglanders.com/media/news/detail?idx=19964") {
-    return { label: PROVENANCE_LABELS.landers, url: rawUrl };
+  for (const club of ["heroes", "landers"] as const) {
+    if (reviewedTransfers[club].includes(rawUrl)) return { label: PROVENANCE_LABELS[club], url: rawUrl };
   }
   let parsed: URL;
   try {

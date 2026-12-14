@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 
 const TARGETS = {
+  transfer: "src/lib/baseball-qa/roster/transfer-fact.ts",
   draft: "src/lib/baseball-qa/roster/draft.ts",
   pipeline: "src/lib/baseball-qa/pipeline.ts",
   context: "src/lib/baseball-qa/context.ts",
@@ -24,6 +25,20 @@ const TARGETS = {
 };
 
 const MUTATIONS = [
+  {
+    name: "이적 목적지와 현재 소속 대조 제거",
+    file: "transfer",
+    from: ` || player.team !== to`,
+    to: ``,
+    expect: "FAIL 정철원 현재 소속 불일치",
+  },
+  {
+    name: "일반 허용 출처를 구단 발표로 오인",
+    file: "transfer",
+    from: ` || (source.label !== PROVENANCE_LABELS.heroes && source.label !== PROVENANCE_LABELS.landers)`,
+    to: ``,
+    expect: "FAIL 정철원 구단 발표 외 출처 제외: https://www.koreabaseball.com/",
+  },
   {
     name: "등록명 안의 공백을 질문과 다르게 처리",
     file: "draft",

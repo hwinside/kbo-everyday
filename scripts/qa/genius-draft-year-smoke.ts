@@ -44,6 +44,8 @@ import {
 import { RAG_GROUNDED_SENTINEL } from "../../src/lib/baseball-qa/rag/retrieve";
 import { loadRosterPlayers } from "../../src/lib/baseball-qa/roster/load-roster-players";
 import { resolveAllowedSource, splitProvenanceForDisplay } from "../../src/lib/baseball-qa/genius-reply-provenance";
+import { transferFact } from "../../src/lib/baseball-qa/roster/transfer-fact";
+import affiliations from "../../src/lib/constants/player-affiliations.json";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -186,7 +188,19 @@ async function main() {
       return { result, logs, calls };
     };
     const fact = `${name} ${to} 입단했어?`;
-    for (const q of [fact, `${name} 언제 ${to}에 입단했나요?`, `${name} ${to} 이적 시점`]) {
+    const alias = to === "키움" ? "히어로즈" : to === "롯데" ? "자이언츠" : "랜더스";
+    const dest = to === "키움" ? "키움으로" : `${to}로`;
+    const reverse = from === "키움" ? "키움으로" : `${from}로`;
+    const corrections = [`${name} ${reverse} 이적했어?`, `${name} ${to}에서 ${reverse} 이적했어?`,
+      `${name} 한화로 트레이드됐어?`, `${name} ${from} 입단했어?`];
+    for (const q of [fact, `${name} 언제 ${to}에 입단했나요?`, `${name} ${to} 이적 시점`,
+      `${name} 트레이드로 ${to}에 입단했어?`, `${name} 이적했어?`, `${name} 어디로 이적했어?`,
+      `${name} 지금 어느 팀이야`, `${name} 현재 소속팀이 어디야?`, `${name} 어디로 갔어?`,
+      `${name} ${alias}로 이적했어?`, `${name} ${to} ${alias}로 이적했나요`,
+      `${name} 어디로 트레이드 됐나요?`, `${name} 어느 팀으로 옮겼어?`, `${name} 이적한 팀이 어디야?`,
+      `${name} ${from}에서 ${dest} 이적했어?`, `${name} ${dest} 트레이드됐어?`,
+      `${name} FA로 ${to} 이적했어?`, `${name} ${to} 이적 맞아?`, `${name} ${to}랑 계약했어?`,
+      ...corrections]) {
       const { result, logs, calls } = await askMove(q);
       check(`공식 이동 사실: ${q}`, () => {
         assert.equal(result.source, "kbo_structured");
@@ -197,14 +211,37 @@ async function main() {
         assert.equal(resolveAllowedSource(url + "0"), null);
         assert.ok(result.answer.includes(`${from}에서 ${to}`));
         assert.ok(result.answer.includes(`발표일은 ${date}`));
+        assert.equal(result.answer.includes("이번 발표와 다릅니다"), corrections.includes(q));
+        if (/어느 팀이야|현재 소속팀/.test(q)) assert.ok(result.answer.includes(`현재 소속은 ${to}`));
+        if (/트레이드|FA|계약/.test(q)) assert.ok(result.answer.includes("단정할 수 없습니다"));
+        assert.doesNotMatch(result.answer, /입단했습니다|이적한 적이 없|트레이드|FA|계약했습니다/u);
         assert.deepEqual(logs, ["kbo_structured"]);
         assert.equal(calls.llm + calls.ragLlm, 0);
       });
     }
     for (const { result } of [await askMove(fact, -1), await askMove(fact, 0, { ...player, kboId: "99999" }),
-      await askMove(`${name} ${from} 입단했어?`), await askMove(`${name} ${to} 입단 이유`),
+      await askMove(`${name} ${to} 입단 이유`),
       await askMove(`${name} ${to} 신인 입단했어?`)]) {
-      check(`${name} 발표 전·다른 ID·이전 팀·동기·신인 제외`, () => assert.notEqual(result.sourceUrl, url));
+      check(`${name} 발표 전·다른 ID·동기·신인 제외`, () => assert.notEqual(result.sourceUrl, url));
+    }
+    const mismatch = await askMove(fact, 0, { ...player, team: from });
+    check(`${name} 현재 소속 불일치`, () => assert.notEqual(mismatch.result.sourceUrl, url));
+    const row = affiliations.find(r => r.kboId === id)!;
+    for (const sourceUrl of [url + "0", "https://www.koreabaseball.com/"]) {
+      check(`${name} 구단 발표 외 출처 제외: ${sourceUrl}`, () => {
+        const original = row.sourceUrl;
+        try {
+          row.sourceUrl = sourceUrl;
+          assert.equal(transferFact(fact, player, Date.parse(date)), null);
+        } finally {
+          row.sourceUrl = original;
+        }
+      });
+    }
+    for (const tail of ["이적했어야", "이적하면", "이적할까", "이적 안 했어", "이적 후 성적", "이적 연봉", "이적한 이유",
+      "이적 기사", "이적 루머", "신인 입단", "계약금", "이적했어? 그리고 홈런 몇 개", "노시환 이적했어?"]) {
+      const { result } = await askMove(`${name} ${to} ${tail}`);
+      check(`${name} 이동 단일 의도 아님: ${tail}`, () => assert.notEqual(result.sourceUrl, url));
     }
   }
   const chanGyu = players.find((player) => player.kboId === "61101");

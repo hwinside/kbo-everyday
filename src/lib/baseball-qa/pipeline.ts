@@ -6594,7 +6594,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     : null);
 
   // 구단명과 함께 물으면 서술형 후보가 비기도 한다. 이 조회에만 단일 실명 결속을 허용한다.
-  const moveCandidate = enabledPlayerCandidate ?? (!statDefinition && deps.enablePlayerRag && /이적|합류|입단|갔/u.test(question)
+  const moveCandidate = enabledPlayerCandidate ?? (!statDefinition && deps.enablePlayerRag && /이적|합류|입단|갔|옮겼|이동|트레이드|계약|소속|팀|구단/u.test(question)
     ? resolveNamedPlayerCandidate(question, players) : null);
   if (moveCandidate) {
     const player = players.find(p => p.kboId === moveCandidate.entityId);
