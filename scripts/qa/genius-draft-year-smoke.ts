@@ -43,6 +43,9 @@ import {
 } from "../../src/lib/baseball-qa/roster/draft";
 import { RAG_GROUNDED_SENTINEL } from "../../src/lib/baseball-qa/rag/retrieve";
 import { loadRosterPlayers } from "../../src/lib/baseball-qa/roster/load-roster-players";
+import { resolveAllowedSource, splitProvenanceForDisplay } from "../../src/lib/baseball-qa/genius-reply-provenance";
+import { transferFact } from "../../src/lib/baseball-qa/roster/transfer-fact";
+import affiliations from "../../src/lib/constants/player-affiliations.json";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -170,8 +173,102 @@ async function main() {
     return { result, logs, calls };
   };
 
+  for (const [name, entry, variants] of [
+    ["정철원", "2018년에 두산", ["두산에 입단했어?", "두산으로 입단했어?", "두산 입단 언제야", "베어스에 입단했어?"]],
+    ["구자욱", "2012년에 삼성", ["삼성에 입단했어?", "삼성 입단했어?", "삼성 입단 날짜", "라이온즈에 입단했어?"]],
+    ["임지열", "2014년에 넥센", ["키움에 입단했어?", "히어로즈에 입단했어?"]],
+  ] as const) {
+    for (const phrase of variants) {
+      const q = `${name} ${phrase}`;
+      const { deps, calls } = makeDeps(players, null);
+      deps.now = () => Date.parse("2026-12-14T09:00Z");
+      const result = await answerQuestion("u-draft", q, deps);
+      check(`최초 지명 보존: ${q}`, () => {
+        assert.equal(result.source, "kbo_structured");
+        assert.ok(result.answer.includes(`${entry}에 입단했습니다`));
+        assert.doesNotMatch(result.answer, /이번 발표|이적했습니다/u);
+        assert.equal(calls.llm + calls.ragLlm, 0);
+      });
+    }
+  }
+
   // ── 전제: 공식값이 실제로 로스터에 실려 있다 ─────────────────────────────────
   //   이게 없으면 아래 테스트는 "값이 없어서" 통과하는 것과 구분되지 않는다.
+  for (const [name, id, from, to, date, url] of [
+    ["정철원", "68242", "롯데", "키움", "2026-11-20", "https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743"],
+    ["임지열", "64340", "키움", "롯데", "2026-11-20", "https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743"],
+    ["구자욱", "62404", "삼성", "SSG", "2026-12-03", "https://www.ssglanders.com/media/news/detail?idx=19964"],
+  ]) {
+    const player = { name, kboId: id, team: to };
+    const askMove = async (q: string, offset = 0, ref = player) => {
+      const { deps, logs, calls } = makeDeps([ref], null);
+      deps.now = () => Date.parse(`${date}T00:00:00+09:00`) + offset;
+      const result = await answerQuestion("u-draft", q, deps);
+      return { result, logs, calls };
+    };
+    const fact = `${name} ${to} 입단했어?`;
+    const alias = to === "키움" ? "히어로즈" : to === "롯데" ? "자이언츠" : "랜더스";
+    const dest = to === "키움" ? "키움으로" : `${to}로`;
+    const reverse = from === "키움" ? "키움으로" : `${from}로`;
+    const corrections = [`${name} ${reverse} 이적했어?`, `${name} ${to}에서 ${reverse} 이적했어?`];
+    const uncertain = [`${name} 한화로 트레이드됐어?`, `${name} ${from} 갔어?`,
+      `${name} 예전에 ${reverse} 이적했어?`, `${name} 한화에서 ${reverse} 이적했어?`,
+      `${name} 한화에서 ${dest} 이적했어?`, `${name} ${from}에서 한화로 이적했어?`,
+      `${name} 2022년에 ${reverse} 이적했어?`, `${name} ${reverse} 갔어?`,
+      `${name} 예전에 ${to}에서 ${reverse} 이적했어?`];
+    if (id === "68242") uncertain.push("정철원 두산에서 롯데로 이적했어?", "정철원 롯데에 입단했어?");
+    for (const q of [fact, `${name} 언제 ${to}에 입단했나요?`, `${name} ${to} 이적 시점`,
+      `${name} 트레이드로 ${to}에 입단했어?`, `${name} 이적했어?`, `${name} 어디로 이적했어?`,
+      `${name} 지금 어느 팀이야`, `${name} 현재 소속팀이 어디야?`, `${name} 어디로 갔어?`,
+      `${name} ${alias}로 이적했어?`, `${name} ${to} ${alias}로 이적했나요`,
+      `${name} 어디로 트레이드 됐나요?`, `${name} 어느 팀으로 옮겼어?`, `${name} 이적한 팀이 어디야?`,
+      `${name} ${from}에서 ${dest} 이적했어?`, `${name} ${dest} 트레이드됐어?`,
+      `${name} FA로 ${to} 이적했어?`, `${name} ${to} 이적 맞아?`, `${name} ${to}랑 계약했어?`,
+      ...corrections, ...uncertain]) {
+      const { result, logs, calls } = await askMove(q);
+      check(`공식 이동 사실: ${q}`, () => {
+        assert.equal(result.source, "kbo_structured");
+        assert.equal(result.sourceUrl, url);
+        const shown = splitProvenanceForDisplay(result.answer, result.sourceUrl);
+        assert.equal(shown.provenance?.url, url);
+        assert.equal(shown.provenance?.label, to === "SSG" ? "SSG 랜더스 공식 발표" : "키움 히어로즈 공식 발표");
+        assert.equal(resolveAllowedSource(url + "0"), null);
+        assert.ok(result.answer.includes(`${from}에서 ${to}`));
+        assert.ok(result.answer.includes(`발표일은 ${date}`));
+        assert.equal(result.answer.includes("이번 발표와 다릅니다"), corrections.includes(q));
+        assert.equal(result.answer.includes("질문하신 이동은 이 발표만으로 확인할 수 없습니다"), uncertain.includes(q));
+        if (/어느 팀이야|현재 소속팀/.test(q)) assert.ok(result.answer.includes(`현재 소속은 ${to}`));
+        if (/트레이드|FA|계약/.test(q)) assert.ok(result.answer.includes("단정할 수 없습니다"));
+        assert.doesNotMatch(result.answer, /입단했습니다|이적한 적이 없|트레이드|FA|계약했습니다/u);
+        assert.deepEqual(logs, ["kbo_structured"]);
+        assert.equal(calls.llm + calls.ragLlm, 0);
+      });
+    }
+    for (const { result } of [await askMove(fact, -1), await askMove(fact, 0, { ...player, kboId: "99999" }),
+      await askMove(`${name} ${to} 입단 이유`),
+      await askMove(`${name} ${to} 신인 입단했어?`)]) {
+      check(`${name} 발표 전·다른 ID·동기·신인 제외`, () => assert.notEqual(result.sourceUrl, url));
+    }
+    const mismatch = await askMove(fact, 0, { ...player, team: from });
+    check(`${name} 현재 소속 불일치`, () => assert.notEqual(mismatch.result.sourceUrl, url));
+    const row = affiliations.find(r => r.kboId === id)!;
+    for (const sourceUrl of [url + "0", "https://www.koreabaseball.com/"]) {
+      check(`${name} 구단 발표 외 출처 제외: ${sourceUrl}`, () => {
+        const original = row.sourceUrl;
+        try {
+          row.sourceUrl = sourceUrl;
+          assert.equal(transferFact(fact, player, Date.parse(date)), null);
+        } finally {
+          row.sourceUrl = original;
+        }
+      });
+    }
+    for (const tail of ["이적했어야", "이적하면", "이적할까", "이적 안 했어", "이적 후 성적", "이적 연봉", "이적한 이유",
+      "이적 기사", "이적 루머", "신인 입단", "계약금", "이적했어? 그리고 홈런 몇 개", "노시환 이적했어?"]) {
+      const { result } = await askMove(`${name} ${to} ${tail}`);
+      check(`${name} 이동 단일 의도 아님: ${tail}`, () => assert.notEqual(result.sourceUrl, url));
+    }
+  }
   const chanGyu = players.find((player) => player.kboId === "61101");
   check("전제: 임찬규(61101) 공식 입단 정보가 로스터에 있다", () => {
     assert.ok(chanGyu, "임찬규가 로스터에 없다");
