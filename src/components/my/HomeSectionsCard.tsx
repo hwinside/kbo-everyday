@@ -1,5 +1,8 @@
 "use client";
 
+import { useAuth } from "@/lib/supabase/AuthContext";
+import { HomeDailyPreference, useHomeDailyPreference } from "@/components/community/HomeDailyPreference";
+
 import { useEffect, useState } from "react";
 import { LayoutDashboard, GripVertical, Lock, ChevronUp, ChevronDown, RotateCcw } from "lucide-react";
 import {
@@ -138,6 +141,8 @@ function SortableSectionRow({
 
 // 홈 화면 섹션별 on/off + 순서 조정 (기기 로컬 설정).
 export default function HomeSectionsCard() {
+  const { user, loading } = useAuth();
+  const daily = useHomeDailyPreference(user?.id);
   const [visibility, setVisibility] = useState<HomeSectionVisibility>(ALL_VISIBLE);
   const [order, setOrder] = useState<HomeSectionKey[]>(DEFAULT_SECTION_ORDER);
 
@@ -181,6 +186,7 @@ export default function HomeSectionsCard() {
   const handleReset = () => {
     if (typeof window !== "undefined" && !window.confirm("홈 화면 구성을 기본값으로 되돌릴까요?")) return;
     resetSections();
+    if (!loading) daily.save(false);
     // resetSections가 PREF_EVENT를 발화해 sync()로 visibility/order가 갱신되지만,
     // 즉시 반영을 위해 로컬 state도 함께 맞춘다.
     setVisibility(getAllSectionVisibility());
@@ -227,6 +233,7 @@ export default function HomeSectionsCard() {
         </DndContext>
       </div>
 
+      {!loading && <HomeDailyPreference userId={user?.id} />}
       {/* 기본값으로 복원 — 순서 + 표시 토글 전부 리셋(파괴적, confirm 받음) */}
       <div className="mt-4 pt-4 border-t border-border/40">
         <button
