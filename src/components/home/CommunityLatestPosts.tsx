@@ -303,15 +303,9 @@ export default function CommunityLatestPosts({ myTeamId, refreshNonce = 0, mode 
   const { hidden } = useHomeDailyPreference(user?.id);
   const sectionTitle = mode === "popular" ? "최근 24시간 인기글" : myTeam ? `커뮤니티 최신글(${myTeam.shortName}${hidden ? "" : " · 비야구"})` : "커뮤니티 최신글";
   const initialSize = mode === "latest" ? HOME_LATEST_INITIAL : HOME_POPULAR_INITIAL;
-  const { posts: loaded, loading, loadingMore, hasMore, loadMore, reload } = useHomePopularFeed(board, initialSize, HOME_POPULAR_STEP, mode);
-  // Keep all IDs and cursors in the hook so neither mode fetches a hidden row twice.
+  const { posts: loaded, loading, loadingMore, hasMore, loadMore, reload } = useHomePopularFeed(board, initialSize, HOME_POPULAR_STEP, mode, hidden);
+  // SQL fills the page. Never render a misclassified server response while hiding daily posts.
   const posts = hidden ? loaded.filter(post => !post.is_daily) : loaded;
-  const attempted = useRef<typeof loaded | null>(null);
-  useEffect(() => {
-    if (!hidden || loading || loadingMore || !hasMore || loaded.length !== initialSize || posts.length || attempted.current === loaded) return;
-    attempted.current = loaded;
-    void loadMore();
-  }, [hidden, loading, loadingMore, hasMore, loaded, initialSize, posts.length, loadMore]);
   const [writeMode, setWriteMode] = useState<WriteFlowMode>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const didFocusRef = useRef(false);
@@ -406,7 +400,7 @@ export default function CommunityLatestPosts({ myTeamId, refreshNonce = 0, mode 
           aria-busy={loadingMore}
           className="mt-1 flex items-center justify-center gap-1 w-full py-2 text-[13px] font-medium text-text-secondary active:opacity-70 transition-opacity disabled:opacity-50"
         >
-          {hidden ? "야구 글 더 보기" : `${HOME_POPULAR_STEP}개 더 보기`} <ChevronDown size={15} />
+          {hidden ? "야구 글 " : ""}{HOME_POPULAR_STEP}개 더 보기 <ChevronDown size={15} />
         </button>
       )}
 
