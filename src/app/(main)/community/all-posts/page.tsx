@@ -9,6 +9,7 @@ import PostSearchBar from "@/components/community/PostSearchBar";
 import { normalizeSearchQuery, SEARCH_MIN_LEN, useUnifiedFeed } from "@/lib/supabase/useUnifiedFeed";
 import { toggleLike } from "@/lib/supabase/usePosts";
 import { useAuth } from "@/lib/supabase/AuthContext";
+import { HomeDailyPreference } from "@/components/community/HomeDailyPreference";
 import { useFeedScrollRestore } from "@/lib/community/useFeedScrollRestore";
 
 function AllPostsPageContent() {
@@ -107,6 +108,7 @@ function AllPostsPageContent() {
         <div className="mt-3">
           <PostSearchBar initialValue={rawQ} onCommit={handleSearchCommit} />
         </div>
+        {!authLoading && <HomeDailyPreference userId={user?.id} />}
         {q === null && rawQ.trim().length > 0 && (
           <p className="mt-2 text-xs text-text-tertiary" data-testid="post-search-hint">
             {SEARCH_MIN_LEN}자 이상 입력하면 검색됩니다.

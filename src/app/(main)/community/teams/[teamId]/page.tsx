@@ -9,6 +9,7 @@ import TeamLogo from "@/components/ui/TeamLogo";
 import CommunityWriteFlow from "@/components/community/CommunityWriteFlow";
 import PhotoFeed from "@/components/community/PhotoFeed";
 import { useAuth } from "@/lib/supabase/AuthContext";
+import { HomeDailyPreference } from "@/components/community/HomeDailyPreference";
 import { toggleLike } from "@/lib/supabase/usePosts";
 import { useUnifiedFeed } from "@/lib/supabase/useUnifiedFeed";
 import { useFeedScrollRestore } from "@/lib/community/useFeedScrollRestore";
@@ -20,7 +21,7 @@ export default function CommunityTeamBoardPage() {
 
   const [showEntry, setShowEntry] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   // 글·사진 한 스트림 통합 피드 (전체글/팀/선수 동일 컴포넌트 공유).
   // 복원은 이 라우트 경로로 되돌아온 뒤로가기에서만 발동한다(restorePath).
@@ -94,6 +95,7 @@ export default function CommunityTeamBoardPage() {
         </div>
       </div>
 
+      {!authLoading && <div className="px-5"><HomeDailyPreference userId={user?.id} /></div>}
       {/* 통합 피드 (글·사진 혼합, 최신순 단일) */}
       <div className="pt-2">
         {fetchError ? <button type="button" onClick={() => void reload()}>글을 불러오지 못했어요. 다시 시도</button> : <PhotoFeed posts={posts} loading={loading} onLike={handleLike} likedIds={likedIds} />}

@@ -500,6 +500,35 @@ async function main() {
     b.click();
   };
 
+  for (const mode of ["latest", "popular"] as const) {
+    pending.length = 0;
+    const key = "community:v1:guest:home";
+    localStorage.setItem(key, "hide");
+    const s = mountSection(0, mode);
+    await waitPending(1, `hide ${mode}`);
+    settle(last(), [{...rows(1,3100)[0],board_type:"free",board_id:"daily",team_tags:[],is_daily:true},
+      {...rows(1,3101)[0],board_type:"poll",board_id:"poll",is_daily:true},
+      {...rows(1,3102)[0],content:"#자유이야기",is_daily:false}]);
+    await waitFor(()=>!!s.section(), `hide ${mode} render`);
+    const shown=()=>s.container.querySelectorAll('a[href*="3100"],a[href*="3101"],a[href*="3102"]').length;
+    check(`hide ${mode} daily text and poll only`,shown()===1 && !!s.container.querySelector('a[href*="3102"]'));
+    localStorage.removeItem(key);window.dispatchEvent(new Event('community-preference'));
+    await waitFor(()=>shown()===3,`show ${mode} again`);
+    check(`show ${mode} all boards when off`,shown()===3);
+    s.root.unmount();s.container.remove();
+  }
+  for (const mode of ["latest", "popular"] as const) {
+    pending.length=0;
+    localStorage.setItem("community:v1:guest:home", "hide");
+    const s=mountSection(0,mode);
+    await waitPending(1,`first hidden ${mode}`);
+    settle(last(),rows(6,4100).map(post=>({...post,is_daily:true})));
+    await waitPending(1,`refill hidden ${mode}`);
+    settle(last(),rows(2,3900));
+    await waitFor(()=>s.rowsOf()===2,`refill baseball ${mode}`);
+    check(`hidden full page ${mode} advances`,s.rowsOf()===2 && !s.section()?.textContent?.includes("비야구"));
+    s.root.unmount();s.container.remove();localStorage.removeItem("community:v1:guest:home");
+  }
   // D1
   {
     pending.length = 0;
