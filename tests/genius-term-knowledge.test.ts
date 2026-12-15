@@ -577,6 +577,45 @@ test('field selection separates announcement, roster, draft and debut', async ()
   }
 });
 
+test('team evidence: only explicit insufficiency falls back to a verified transfer, including replay', async () => {
+  const insufficient = JSON.stringify({ status: 'INSUFFICIENT' });
+  const statement = '구단이 선수 이동에 관한 공식 자료를 구단 홈페이지에 발표했습니다.';
+  const question = '정철원 왜 롯데 떠났어?';
+  for (const [q, text, expected] of [
+    [question, insufficient, 'history_hold'],
+    ['구자욱 왜 SSG랑 계약했어?', insufficient, 'history_hold'],
+    [question, JSON.stringify({ status: 'GROUNDED', answer: statement }), 'team_rag'],
+    [question, JSON.stringify({ status: 'GROUNDED', answer: '연봉은 17억원입니다.' }), 'unsure'],
+    [question, 'invalid', 'unsure'],
+    ['김도영 왜 LG랑 계약했어?', insufficient, 'unsure'],
+  ]) {
+    const h = harness();
+    let calls = 0;
+    const logs: string[] = [];
+    h.deps.loadPlayers = async () => ROSTER_PLAYERS;
+    h.deps.now = () => Date.parse('2026-12-15T00:00:00+09:00');
+    h.deps.enablePlayerRag = h.deps.enableTeamRag = true;
+    h.deps.searchRag = async () => [{ content: statement, pageTitle: '구단 소식', canonicalUrl: 'https://namu.wiki/w/KBO', revision: 'etag:x', sectionPath: '선수 이동', asOf: '2026-12-10', sourceGrade: 'tier2', sourceKind: 'namu_document' }];
+    h.deps.callTeamRagLlm = async () => { calls++; return { text, inputTokens: 12, outputTokens: 3 }; };
+    h.deps.log = async e => { logs.push(`${e.matchPath}:${e.ragAttemptPath}:${e.ragDiscardReason}:${e.answer}`); };
+    const r = await answerQuestion('test', q, h.deps);
+    assert.equal(calls, 1, `${q}: ${r.source} ${logs}`);
+    assert.equal(r.source, expected, q);
+    if (expected === 'team_rag') assert.ok(r.answer.includes(statement));
+    if (expected !== 'history_hold') { assert.doesNotMatch(r.answer, /→/); continue; }
+    assert.match(r.answer, /롯데 → 키움.*2026-11-20|삼성 → SSG.*2026-12-03/);
+    assert.ok(r.sourceUrl && h.stored);
+    assert.deepEqual(logs, [`history_hold:team:model_insufficient:${r.answer}`]);
+    h.deps.getLlmState = async () => ({ started: true, result: h.stored });
+    const replay = await answerQuestion('test', q, h.deps);
+    assert.equal(replay.source, r.source);
+    assert.equal(replay.answer, r.answer);
+    assert.equal(replay.sourceUrl, r.sourceUrl);
+    assert.deepEqual(logs, [logs[0], logs[0]]);
+    assert.equal(calls, 1);
+  }
+});
+
 async function askFact(question: string, asOf = '2026-12-15T00:00:00+09:00') {
   const h = harness(false);
   h.deps.loadPlayers = async () => ROSTER_PLAYERS;
