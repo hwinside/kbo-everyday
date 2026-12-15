@@ -1,5 +1,7 @@
 "use client";
 
+import { commentFailure } from "@/lib/community/topics";
+
 import { useState, useEffect, useRef, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -405,7 +407,7 @@ export default function CommentSheet({ isOpen, onClose, postId, teamId, onCommen
       refetchComments(postId);
     } catch (err) {
       console.error("[CommentSheet] createComment failed:", err);
-      alert("댓글 저장에 실패했어요");
+      alert(commentFailure(err));
     } finally {
       setSubmitting(false);
     }
@@ -477,7 +479,7 @@ export default function CommentSheet({ isOpen, onClose, postId, teamId, onCommen
       refetchComments(postId);
     } catch (err) {
       console.error("[CommentSheet] GIF comment failed:", err);
-      alert("GIF 전송에 실패했어요");
+      alert(commentFailure(err, "GIF 전송에 실패했어요"));
     } finally {
       setSubmitting(false);
     }
@@ -525,7 +527,7 @@ export default function CommentSheet({ isOpen, onClose, postId, teamId, onCommen
       refetchComments(postId);
     } catch (err) {
       console.error("[CommentSheet] image comment failed:", err);
-      alert(err instanceof Error ? err.message : "이미지 업로드에 실패했어요");
+      alert(commentFailure(err, err instanceof Error ? err.message : "이미지 업로드에 실패했어요"));
     } finally {
       setUploadingImage(false);
     }

@@ -9,10 +9,10 @@ import { act, createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 
 function load(path,context={}) {
-  const module={exports:{}};
+  const loaded={exports:{}};
   const code=buildSync({entryPoints:[path],bundle:true,write:false,platform:'node',format:'cjs',jsx:'automatic',external:['react','next/*','@/*']}).outputFiles[0].text;
-  runInNewContext(code,{module,require:createRequire(import.meta.url),URL,...context});
-  return module.exports;
+  runInNewContext(code,{module:loaded,require:createRequire(import.meta.url),URL,...context});
+  return loaded.exports;
 }
 test('opening previews only; one explicit click restores once',async()=>{
   const dom=new JSDOM('<main></main>',{url:'https://keubo.fan/admin/allteam-restore?event=44#'+ 'a'.repeat(64)});

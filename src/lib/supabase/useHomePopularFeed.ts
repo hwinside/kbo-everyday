@@ -109,7 +109,6 @@ export function useHomePopularFeedCore(
 ) {
   const timeoutMs = options.timeoutMs ?? POPULAR_FETCH_TIMEOUT_MS;
   const mode = options.mode ?? "popular";
-  const enabled = mode === "popular" || board.kind === "team";
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -153,13 +152,13 @@ export function useHomePopularFeedCore(
       try {
         // query-guard: bounded -- RPC 내부 limit(want+1, 상한 100). 최신글 복합커서 / 인기글 24시간 창.
         const query = mode === "latest"
-          ? supabase.rpc("home_team_latest_posts", homeLatestRpcArgs(board, want, Array.from(blockedRef.current), latestCursorRef.current))
+          ? supabase.rpc("home_board_latest_posts", homeLatestRpcArgs(board, want, Array.from(blockedRef.current), latestCursorRef.current))
           : supabase.rpc("home_popular_posts", homePopularRpcArgs(board, windowStartRef.current, want, Array.from(blockedRef.current), exclude));
         const { data, error } = await Promise.race([
           query
             // popularity 는 홈 인기글만 쓰는 생성 컬럼 — 공통 FEED_SELECT 에 넣으면 마이그레이션 전 preview 에서
             // 커뮤니티 피드 전체가 400 으로 죽는다. 이 훅에서만 추가 select 한다.
-            .select(`${FEED_SELECT}, popularity`)
+            .select(`${FEED_SELECT}, popularity, is_daily`)
             .abortSignal(controller.signal),
           timeoutRace,
         ]);
@@ -188,13 +187,6 @@ export function useHomePopularFeedCore(
     setLoading(true);
     latestCursorRef.current = null;
     windowStartRef.current = popularWindowStart();
-    if (!enabled) {
-      setPosts([]);
-      setHasMore(false);
-      setLoading(false);
-      setLoadedIdentity(identity);
-      return;
-    }
     let page: PopularPage;
     try {
       page = await fetchPage(initialSize, []);
@@ -212,7 +204,7 @@ export function useHomePopularFeedCore(
     setHasMore(page.hasMore);
     setLoading(false);
     setLoadedIdentity(identity);
-  }, [fetchPage, initialSize, abortInflight, enabled, identity]);
+  }, [fetchPage, initialSize, abortInflight, identity]);
 
   // blockedSig: 차단 목록 내용이 바뀌면(로그인 직후 늦게 도착 포함) 서버 필터가 바뀌므로 첫 페이지를 다시 읽는다.
   useEffect(() => {
@@ -226,7 +218,7 @@ export function useHomePopularFeedCore(
   }, [loadFirst, blockedSig, abortInflight]);
 
   const loadMore = useCallback(async () => {
-    if (fetchingRef.current || !hasMore || loading || !enabled || loadedIdentity !== identity) return;
+    if (fetchingRef.current || !hasMore || loading || loadedIdentity !== identity) return;
     const gen = genRef.current;
     fetchingRef.current = true;
     setLoadingMore(true);
@@ -246,11 +238,11 @@ export function useHomePopularFeedCore(
         setLoadingMore(false);
       }
     }
-  }, [hasMore, loading, posts, fetchPage, stepSize, enabled, loadedIdentity, identity]);
+  }, [hasMore, loading, posts, fetchPage, stepSize, loadedIdentity, identity]);
 
   return {
-    posts: enabled && loadedIdentity === identity ? posts : [],
-    loading: enabled && (loading || loadedIdentity !== identity),
+    posts: loadedIdentity === identity ? posts : [],
+    loading: (loading || loadedIdentity !== identity),
     loadingMore,
     hasMore,
     loadMore,

@@ -211,6 +211,7 @@ function installSupabaseStub(rows: unknown[]) {
 function installProjectingStub(rows: Record<string, unknown>[]) {
   const selected: string[] = [];
   /** posts 조회가 몇 번 일어났는지 — reload() 가 실제로 두 번째 SELECT 를 냈는지 판정한다. */
+  const writes: Record<string, unknown>[] = [];
   const postsSelects: string[] = [];
   const project = (cols: string) => {
     // "a, b, profiles(x, y)" → 최상위 컬럼만 추출(괄호 안은 조인이므로 통째로 통과).
@@ -242,7 +243,7 @@ function installProjectingStub(rows: Record<string, unknown>[]) {
     };
     // createPost 가 실제로 도는 경로도 태운다(모듈 export 를 갈아끼우는 방식은
     // ESM import 바인딩 때문에 안 먹는다 — 실제로 "로그인 필요"가 그대로 터졌다).
-    q.insert = (row: unknown) => { inserted.push(row); return chain(); };
+    q.insert = (row: unknown) => { if (table === "posts") writes.push(row as Record<string, unknown>); inserted.push(row); return chain(); };
     q.single = () => chain();
     q.maybeSingle = () => chain();
     q.then = (res: (v: unknown) => unknown) =>
@@ -252,7 +253,7 @@ function installProjectingStub(rows: Record<string, unknown>[]) {
       }).then(res);
     return q;
   };
-  return { from: (table: string) => makeQuery(table), selected, postsSelects };
+  return { from: (table: string) => makeQuery(table), selected, postsSelects, writes };
 }
 
 async function main() {
@@ -463,6 +464,7 @@ async function main() {
     );
   });
   const host4 = el4 as unknown as HTMLElement;
+  ok("야구 게시판 필수 태그 안내", !!host4.textContent?.includes("팀 태그 필수") && !!host4.textContent?.includes("1개 이상"));
   const textarea = host4.querySelector("textarea") as HTMLTextAreaElement | null;
   ok("§4 WritePost 본문 입력 필드 렌더", !!textarea);
   if (textarea) {
@@ -492,12 +494,62 @@ async function main() {
   ) as HTMLButtonElement | undefined;
   ok("§4 팀 칩 렌더", !!teamChip);
   if (teamChip && submitBtn) {
+    const chips = Array.from(host4.querySelectorAll<HTMLButtonElement>("button[data-selected]"));
+    ok("10구단 태그 허용", chips.length === 10);
+    const inlineWarning = () => host4.querySelector('[role="alert"][data-all-teams-warning]');
+    const expectedWarning = "전체 팀과 관련이 없거나 비야구 게시글일 경우 별도의 통보 없이 관리자의 권한으로 삭제될 수 있습니다.";
+    await act(async()=>{chips[0].click();});
+    ok("개별 팀 선택 시 삭제 경고 없음", !inlineWarning());
+    for (const chip of chips.slice(1,-1)) await act(async()=>{chip.click();});
+    ok("9팀까지 경고 없음", !inlineWarning());
+    await act(async()=>{chips[9].click();});
+    ok("10번째 팀 선택 즉시 원문 경고", inlineWarning()?.textContent===expectedWarning && submitCalls===0);
+    await act(async()=>{chips[0].click();});
+    ok("한 팀 해제 시 경고 사라짐", !inlineWarning());
+    await act(async()=>{chips[0].click();});
+    ok("전체 재선택 시 경고 복귀", inlineWarning()?.textContent===expectedWarning);
+    await act(async()=>{submitBtn.click();});
+    const dialog = () => document.querySelector<HTMLElement>("[data-all-teams-scope-confirm]");
+    ok("등록 전에 전체 팀 삭제 경고를 표시", submitCalls===0 && !!dialog()?.textContent?.includes("전체 팀과 관련이 없거나 비야구 게시글일 경우 별도의 통보 없이 관리자의 권한으로 삭제될 수 있습니다"));
+    ok("태그 재선택 시 최애팀으로 변경되는 조건을 미리 안내", !!dialog()?.textContent?.includes("최애팀이 있으면 해당 팀만 남고, 없으면 선택한 팀이 유지돼요."));
+    await act(async()=>{dialog()?.querySelector<HTMLButtonElement>("[data-scope-confirm-no]")?.click();});
+    ok("경고 취소 시 저장 없이 초안 보존",submitCalls===0 && !!textarea?.value);
+    for (const chip of chips) if (chip.getAttribute("aria-pressed")==="false") await act(async()=>{chip.click();});
+    await act(async()=>{submitBtn.click();});
+    await act(async()=>{dialog()?.querySelector<HTMLButtonElement>("[data-scope-confirm-yes]")?.click();});
+    ok("전체 팀 경고 확인 후에만 1회 등록",submitCalls===1);
+    submitCalls=0;
+    if (textarea) {
+      const setValue=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(textarea),"value")?.set;
+      await act(async()=>{setValue?.call(textarea,"야구 이야기"); textarea.dispatchEvent(new (win.Event as typeof Event)("input",{bubbles:true}));});
+    }
     await act(async () => { teamChip.click(); });
+    ok("선택한 팀 수와 선택 상태", teamChip.getAttribute("aria-pressed")==="true" && !!host4.textContent?.includes("1개 선택"), `${teamChip.outerHTML} ${host4.textContent?.slice(0,140)}`);
     await act(async () => { submitBtn.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   }
   ok("§4 팀 1개 선택하면 제출됨", submitCalls === 1, `submit ${submitCalls}회`);
+  await act(async () => { root4.render(React.createElement(ThemeProvider,null,
+    React.createElement(WritePost as never,{isOpen:true,onClose:()=>{},enableTags:false,daily:true} as never))); });
+  ok("비야구 게시판에는 안내만 있고 팀 선택 UI 없음", !!host4.textContent?.includes("비야구 게시판") && !!host4.textContent?.includes("팀 태그 없음") && !host4.querySelector("button[data-selected]"));
   await act(async () => { root4.unmount(); });
+  {
+    const {default: Flow} = await import("../../src/components/community/CommunityWriteFlow");
+    for (const initialDaily of [true,false,undefined]) {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const render = (mode: "entry"|null) => act(async()=>{root.render(React.createElement(AppRouterContext.Provider,{value:routerValue},React.createElement(Flow,{mode,initialDaily,onClose:()=>{}})));});
+      await render("entry");
+      const option = () => Array.from(host.querySelectorAll("button")).find(b=>b.textContent?.includes("일반글"));
+      ok("진입 경로와 무관하게 기본 선택 없음", !host.querySelector('[aria-pressed="true"]') && option()?.disabled===true);
+      await act(async()=>{host.querySelectorAll<HTMLButtonElement>('[aria-pressed]')[1]?.click();});
+      ok("명시 선택 뒤 작성 가능",option()?.disabled===false);
+      await render(null); await render("entry");
+      ok("재진입 시 다시 선택",option()?.disabled===true && !host.querySelector('[aria-pressed="true"]'));
+      await act(async()=>{root.unmount();});
+    }
+  }
 
   // 4-3. 서버 write 경계 — /api/polls 를 **실제로 POST** 해서 경계를 확인한다.
   //
@@ -641,15 +693,17 @@ async function main() {
   const wiredFixture = { id: 501, team_tags: s(4), player_tags: [] as string[] };
   const wiredExpect = `${s(3).map(shortName).join(" ")} 외 1팀`;
 
-  // 6-1. 자유게시판: usePosts(SELECT+map) → free/page(toPost) → PostList → PostCard
+  // 6-1. 자유게시판: AuthProvider → useUnifiedFeed → PhotoFeed (synthetic scope projection)
   {
     const stub6 = installProjectingStub([
       { ...feedRow(wiredFixture), board_type: "free", board_id: "general", content_type: "general" },
+      { ...feedRow({...wiredFixture,id:500,team_tags:[]}), board_type:"free", board_id:"daily", is_daily:true,content_type:"general" },
     ]);
     const clientMod6 = await import("../../src/lib/supabase/client");
     const orig6 = (clientMod6.supabase as unknown as { from: unknown }).from;
     (clientMod6.supabase as unknown as { from: unknown }).from = stub6.from;
 
+    const { AuthProvider } = await import("../../src/lib/supabase/AuthContext");
     const FreeBoardPage = (await import("../../src/app/(main)/community/free/page")).default;
     const el6 = document.createElement("div");
     document.body.appendChild(el6);
@@ -659,7 +713,7 @@ async function main() {
         React.createElement(
           AppRouterContext.Provider,
           { value: routerValue },
-          React.createElement(ThemeProvider, null, React.createElement(FreeBoardPage as never, {} as never)),
+          React.createElement(AuthProvider, null, React.createElement(ThemeProvider, null, React.createElement(FreeBoardPage as never, {} as never))),
         ),
       );
     });
@@ -668,6 +722,9 @@ async function main() {
     }
 
     const freeTexts = scopeTextsFrom(el6 as unknown as HTMLElement);
+    ok("비야구 글에 전체구단 공개 대신 게시판명 표시", freeTexts[1] === "비야구 게시판", freeTexts.join("/"));
+    const {getPostScopeLabel} = await import("../../src/components/community/FeedTextCards");
+    ok("비야구 글 상세에서 작성자 응원팀으로 오인하지 않음", getPostScopeLabel({is_daily:true,team_id:1} as never)==="비야구 게시판");
     ok(
       "§6 자유게시판이 카드를 렌더한다(실배선 확인)",
       freeTexts.length > 0,
@@ -741,6 +798,8 @@ async function main() {
         await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
       }
     }
+    const dailyRow = stub6.writes[0];
+    ok("§6 자유게시판은 이전 팀 선택을 저장하지 않음", dailyRow?.board_type === "free" && dailyRow.board_id === "daily" && JSON.stringify(dailyRow.team_tags) === "[]" && !dailyRow.player_tags);
     authMod.getUser = realGetUser;
     authMod.getSession = realGetSession;
 

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Plus, Trash2, Users, User, Type as TypeIcon } from "lucide-react";
 import Image from "next/image";
+import { BoardRule } from "./Topics";
 import TeamTagger from "./TeamTagger";
 import PlayerTagger from "./PlayerTagger";
 import PlayerPickerSheet from "./PlayerPickerSheet";
@@ -28,6 +29,7 @@ import { useAllTeamsScopeConfirm } from "./useAllTeamsScopeConfirm";
  */
 
 interface WritePollProps {
+  daily?: boolean;
   isOpen: boolean;
   onClose: () => void;
   /** 생성 성공 시 새 postId 전달(호스트가 상세로 이동/피드 갱신). */
@@ -66,7 +68,7 @@ function toLocalInputValue(d: Date): string {
   return new Date(d.getTime() - tz).toISOString().slice(0, 16);
 }
 
-export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps) {
+export default function WritePoll({ daily=false, isOpen, onClose, onCreated }: WritePollProps) {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [allowMultiple, setAllowMultiple] = useState(false);
@@ -109,7 +111,7 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
   // 게시글은 **명시적 team_tags 1개 이상** 필수(하린아빠 2026-08-06 / 삼순 정정).
   // 팀/선수 선지가 서버에서 team_tags 로 union 되긴 하지만, 그건 파생이지 글쓴이의 명시적
   // 공개범위 선택이 아니다 — 필수조건을 대신하지 않는다.
-  const hasTeamScope = hasRequiredTeamTag(tagTeamSlugs);
+  const hasTeamScope = daily || hasRequiredTeamTag(tagTeamSlugs);
 
   // 설명 textarea 자동 세로 확장(엔터·긴 글 대응). content 변경·열림 시 height 재계산.
   // max(약 10줄) 도달 후에는 내부 스크롤 허용(overflow-y-auto) — cap 되었다고 스크롤까지
@@ -246,7 +248,7 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
     if (!v) return;
 
     // 전체공개(10구단 전부 선택) 시도 → 확인창. 예=그대로 등록 / 아니요=초안 유지 + 최애팀 1개 축소.
-    if (isAllTeamsSelected(tagTeamSlugs)) {
+    if (!daily && isAllTeamsSelected(tagTeamSlugs)) {
       const yes = await confirmAllTeamsScope();
       if (!yes) {
         if (favoriteSlug) setTagTeamSlugs([favoriteSlug]);
@@ -263,8 +265,9 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
         allowMultiple,
         closesAt: v.closesAtIso,
         options: v.opts,
-        teamTags: tagTeamSlugs,
-        playerTags: taggedPlayers.map((p) => formatPlayerTag(p.kboId, p.name)),
+        daily,
+        teamTags: daily ? [] : tagTeamSlugs,
+        playerTags: daily ? [] : taggedPlayers.map((p) => formatPlayerTag(p.kboId, p.name)),
       });
       const created = postId;
       reset();
@@ -299,7 +302,7 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
             <button onClick={close} aria-label="닫기">
               <X size={22} className="text-text-secondary" />
             </button>
-            <h2 className="text-lg font-bold text-text-primary">투표 만들기</h2>
+            <h2 className="text-lg font-bold text-text-primary">{daily ? "비야구 게시판" : "야구 게시판"} · 투표</h2>
             <button
               onClick={handleSubmit}
               disabled={submitting || !hasTeamScope}
@@ -311,6 +314,7 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
 
           {/* Body (scroll) */}
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))]">
+            <BoardRule daily={daily} />
             {/* 질문 */}
             <div>
               <label className="block text-xs font-semibold text-text-tertiary mb-1.5">질문</label>
@@ -429,6 +433,7 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
               </div>
             </div>
 
+            {!daily && <>
             {/* 태그 설정 — 일반/사진글과 동일(팀 칩 + 선수 태그). 팀 태그는 공개범위라 필수,
                 선수 태그는 선택. 선지 파생 태그와 서버에서 union 돼 피드 노출을 결정한다. */}
             <div className="space-y-4">
@@ -466,6 +471,7 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
               />
             </div>
 
+            </>}
             {/* 복수선택 */}
             <label className="flex items-center justify-between py-1 cursor-pointer">
               <span className="text-sm text-text-primary">복수선택 허용</span>
@@ -520,7 +526,7 @@ export default function WritePoll({ isOpen, onClose, onCreated }: WritePollProps
               <h3 className="text-base font-bold text-text-primary">팀 선지 선택</h3>
               <button onClick={() => setTeamSheetOpen(false)} className="text-sm font-semibold text-accent">완료</button>
             </div>
-            <TeamTagger selectedSlugs={teamOptionSlugs} onToggle={toggleTeam} />
+            <TeamTagger pollOptions selectedSlugs={teamOptionSlugs} onToggle={toggleTeam} />
           </div>
         </div>
       )}
