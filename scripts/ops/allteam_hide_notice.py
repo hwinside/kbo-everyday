@@ -1,7 +1,7 @@
-"""Read-only allteam cron moderation notices. Unscheduled until thread + deployment confirmed."""
+"""Read-only allteam cron moderation notices. Unscheduled until delivery policy and deployment are confirmed."""
 import hmac, json, re, subprocess, sys, os, fcntl
 from pathlib import Path
-ROOT=Path(os.environ.get('HERMES_HOME', Path(__file__).resolve().parents[1]))
+TARGET = re.compile(r'slack:C0CRZ6NNS1K:[0-9]+\.[0-9]{6}')
 SQL="""select l.id as event,l.target_id as post,to_char(l.created_at at time zone 'Asia/Seoul','YYYY-MM-DD HH24:MI') kst,
   to_char(p.created_at at time zone 'Asia/Seoul','YYYY-MM-DD HH24:MI') written,p.board_type board,
   jsonb_array_length(p.team_tags) tags,
@@ -27,6 +27,10 @@ def notice(r):
     return (f"[삼순이] 자동 숨김 검토 · 게시글 #{p} · 숨김 {r['kst']} KST\n작성 {r['written']} KST · 야구 게시판({board}) · 팀 태그 {int(r['tags'])}개\n내용 발췌: {clean(r['summary'] or '') or '텍스트 없음'}\n사유: {clean(r['reason'])}\n"
             f"<https://keubo.fan/admin/reports|관리자 화면> · <https://keubo.fan/admin/allteam-restore?event={e}#{sig}|원복 검토 · 7일 이내>")
 def main():
+    home = os.environ.get('HERMES_HOME')
+    if not home or not Path(home).is_absolute():
+        raise ValueError('absolute HERMES_HOME required')
+    ROOT = Path(home)
     os.umask(0o077)
     path=ROOT/'cron'/'allteam-hide-notice.json'
     with path.with_suffix('.lock').open('a') as lock:
@@ -38,7 +42,9 @@ def main():
             print('eligible:',len(rows));return
         jobs=json.loads((ROOT/'cron/jobs.json').read_text())
         job,=[j for j in jobs['jobs'] if j.get('script')==Path(__file__).name]
-        if not re.fullmatch(r'slack:C0CRZ6NNS1K:\d+\.\d{6}',job['deliver']):raise ValueError('thread required')
+        target = job.get('deliver')
+        if not isinstance(target, str) or not TARGET.fullmatch(target):
+            raise ValueError('invalid allteam notice destination')
         prior=json.loads(path.read_text()) if path.exists() else {}
         seen=set(prior.get('seen',[]))
         if job.get('last_run_at')!=prior.get('prior') and job.get('last_status')=='ok' and not job.get('last_delivery_error') and not job.get('last_delivery_unverified'):

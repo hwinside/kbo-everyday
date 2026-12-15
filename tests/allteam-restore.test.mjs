@@ -46,6 +46,12 @@ test('admin review: GET never restores; require explicit POST and event',async()
   assert.equal((await GET(req(44))).status,401);assert.equal((await POST(req(44,'POST'))).status,401);
   auth=true;assert.equal((await GET(req('0'))).status,400);
   assert.equal((await POST(new Request(req(44).url,{method:'POST'}))).status,403);
+  const otherOrigin = req(44, 'POST');
+  otherOrigin.headers.set('origin', 'https://other.invalid');
+  assert.equal((await POST(otherOrigin)).status, 403);
+  const missingOrigin = req(44, 'POST');
+  missingOrigin.headers.delete('origin');
+  assert.equal((await POST(missingOrigin)).status, 403);
   assert.equal((await GET(req(45))).status,403);
   assert.equal((await POST(req(45,'POST'))).status,403);
   assert.equal((await GET(req(44))).status,200);assert.equal((await POST(req(44,'POST'))).status,200);

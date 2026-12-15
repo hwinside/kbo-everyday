@@ -10,6 +10,20 @@ create table chat_messages(id bigint primary key,content text,deleted_at timesta
 \ir ../supabase/migrations/20261206010000_admin_moderation_conflict.sql
 \ir ../supabase/migrations/20261213130000_allteam_restore.sql
 insert into posts(id,board_type,content) values(7,'free','sample'),(8,'team','control');
+-- Function-level caller checks are independent of EXECUTE grants.
+set request.jwt.claim.role='authenticated';
+set role service_role;
+do $$begin
+  begin
+    perform public.review_allteam_hide(1,false);
+    raise exception 'unexpected review access';
+  exception when insufficient_privilege then assert sqlerrm = 'forbidden'; end;
+  begin
+    perform public.hide_allteam_post(7,'stale','인사글');
+    raise exception 'unexpected hide access';
+  exception when insufficient_privilege then assert sqlerrm = 'forbidden'; end;
+end$$;
+reset role;
 set request.jwt.claim.role='service_role';
 set role service_role;
 do $$begin
