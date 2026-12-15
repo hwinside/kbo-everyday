@@ -506,28 +506,45 @@ async function main() {
     localStorage.setItem(key, "hide");
     const s = mountSection(0, mode);
     await waitPending(1, `hide ${mode}`);
-    settle(last(), [{...rows(1,3100)[0],board_type:"free",board_id:"daily",team_tags:[],is_daily:true},
+    const mixed = [{...rows(1,3100)[0],board_type:"free",board_id:"daily",team_tags:[],is_daily:true},
       {...rows(1,3101)[0],board_type:"poll",board_id:"poll",is_daily:true},
-      {...rows(1,3102)[0],content:"#자유이야기",is_daily:false}]);
+      {...rows(1,3102)[0],content:"#자유이야기",is_daily:false}];
+    check(`hide ${mode} asks filtered RPC`,last().fn===`home_baseball_${mode}_posts`);
+    settle(last(), mixed);
     await waitFor(()=>!!s.section(), `hide ${mode} render`);
     const shown=()=>s.container.querySelectorAll('a[href*="3100"],a[href*="3101"],a[href*="3102"]').length;
     check(`hide ${mode} daily text and poll only`,shown()===1 && !!s.container.querySelector('a[href*="3102"]'));
     localStorage.removeItem(key);window.dispatchEvent(new Event('community-preference'));
+    await waitPending(1,`reload ${mode} without filter`);
+    check(`restore ${mode} mixed RPC`,last().fn===(mode==='latest'?'home_board_latest_posts':'home_popular_posts'));
+    settle(last(),mixed);
     await waitFor(()=>shown()===3,`show ${mode} again`);
     check(`show ${mode} all boards when off`,shown()===3);
     s.root.unmount();s.container.remove();
   }
   for (const mode of ["latest", "popular"] as const) {
-    pending.length=0;
-    localStorage.setItem("community:v1:guest:home", "hide");
-    const s=mountSection(0,mode);
-    await waitPending(1,`first hidden ${mode}`);
-    settle(last(),rows(6,4100).map(post=>({...post,is_daily:true})));
-    await waitPending(1,`refill hidden ${mode}`);
-    settle(last(),rows(2,3900));
-    await waitFor(()=>s.rowsOf()===2,`refill baseball ${mode}`);
-    check(`hidden full page ${mode} advances`,s.rowsOf()===2 && !s.section()?.textContent?.includes("비야구"));
-    s.root.unmount();s.container.remove();localStorage.removeItem("community:v1:guest:home");
+    pending.length = 0;
+    const key = "community:v1:guest:home";
+    localStorage.setItem(key, "hide");
+    const s = mountSection(0, mode);
+    await waitPending(1, `first mixed ${mode}`);
+    const rpc = `home_baseball_${mode}_posts`;
+    check(`${mode} first page filtered before limit`,last().fn===rpc && last().args.p_limit===6);
+    settle(last(),rows(6,5000));
+    await waitFor(()=>s.rowsOf()===5,`five visible ${mode}`);
+    check(`${mode} exactly five eligible`,pending.length===1 && !s.container.querySelector('a[href*="4995"]'));
+    sectionMoreBtn(s);
+    await waitPending(1, `mixed more ${mode}`);
+    check(`${mode} more uses filtered cursor`, last().fn===rpc && last().args.p_limit===16 && (mode==='latest' ? last().args.p_before_id===4996 : last().args.p_exclude.join(',')==='5000,4999,4998,4997,4996'));
+    settle(last(), rows(16,4995));
+    await waitFor(() => s.rowsOf() === 20, `add fifteen ${mode}`);
+    check(`${mode} 5+15 in two queries`, pending.length===2 && !!s.container.querySelector('a[href*="4995"]'));
+    sectionMoreBtn(s);
+    await waitPending(1,`remaining ${mode}`);
+    settle(last(),rows(2,4980));
+    await waitFor(()=>s.rowsOf()===22,`last short page ${mode}`);
+    check(`${mode} exhausted`,!s.moreBtn() && pending.length===3);
+    s.root.unmount();s.container.remove();localStorage.removeItem(key);
   }
   // D1
   {

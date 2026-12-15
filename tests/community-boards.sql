@@ -60,3 +60,26 @@ do $$begin
 end$$;
 set role anon;
 do $$ begin assert (select array_agg(id) from home_board_latest_posts('lg',3))='{6,4,3}'; end $$;
+reset role;
+\ir ../supabase/migrations/20261215110000_home_baseball_pages.sql
+-- More than one raw page of daily posts must not displace baseball rows.
+insert into posts(id,board_type,board_id,team_tags,like_count,created_at)
+select i,'team','lg','["lg"]',100+i,now() from generate_series(101,121) i;
+insert into posts(id,board_type,board_id,team_tags,like_count,created_at)
+select i,'free','daily','[]',100+i,now() from generate_series(201,240) i;
+set role authenticated;
+do $$begin
+ assert (select array_agg(id) from home_baseball_latest_posts(null,6))='{121,120,119,118,117,116}', 'latest: first 5 + peek after filter';
+ assert (select array_agg(id) from home_baseball_latest_posts('lg',6))='{121,120,119,118,117,116}';
+ assert (select array_agg(id) from home_baseball_latest_posts('lg',16,'{}','{}',(select created_at from posts where id=117),117))=array(select generate_series(116,101,-1)::bigint);
+ assert not exists(select from home_baseball_latest_posts(null,6,'{}','{00000000-0000-0000-0000-000000000001}'));
+ assert (select array_agg(id) from home_baseball_popular_posts(now()-interval '1 day',6))='{121,120,119,118,117,116}';
+ assert (select array_agg(id) from home_baseball_popular_posts(now()-interval '1 day',16,null,'{}','{}','{121,120,119,118,117}'))=array(select generate_series(116,101,-1)::bigint);
+ assert not exists(select from home_baseball_popular_posts(now()-interval '1 day',6,null,'{}','{00000000-0000-0000-0000-000000000001}'));
+end$$;
+set role anon;
+do $$begin
+ assert (select count(*) from home_baseball_latest_posts('lg',100))=23;
+ assert (select count(*) from home_baseball_popular_posts(now()-interval '1 day',100))=24;
+ assert (select count(*) from home_baseball_popular_posts(now()-interval '1 day',100) where is_daily)=0;
+end$$;
