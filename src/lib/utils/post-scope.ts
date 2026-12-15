@@ -25,6 +25,7 @@ import { teamIdForKboId } from "@/lib/utils/player-roster";
 
 /** 정규 KBO 구단 수. TEAMS(올스타 제외)에서 파생 — 구단 수가 바뀌면 자동 추종. */
 export const KBO_TEAM_COUNT = TEAMS.length;
+export const ALL_TEAMS_WARNING = "전체 팀과 관련이 없거나 비야구 게시글일 경우 별도의 통보 없이 관리자의 권한으로 삭제될 수 있습니다.";
 
 /**
  * 정규 10구단 slug 전체 = "전체구단 공개".

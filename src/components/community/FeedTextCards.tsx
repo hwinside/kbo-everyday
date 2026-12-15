@@ -63,6 +63,7 @@ export function isShortText(body: string): boolean {
  * 다중 태그 글은 *중립 배경*(특정 구단 색/로고 없음). 작성자 배지(post.team_id)는 별개로 유지.
  */
 function deriveBrandContext(post: Post): { team?: TeamData; heroKboId?: string } {
+  if (post.is_daily) return {};
   const playerTags = Array.isArray(post.player_tags) ? (post.player_tags as string[]) : [];
   if (playerTags.length > 0) {
     const parsed = playerTags.map((t) => {
@@ -100,6 +101,7 @@ function deriveBrandContext(post: Post): { team?: TeamData; heroKboId?: string }
  *   · 팀이 둘 이상 / 없음 → "" (헤더는 "커뮤니티"만)
  */
 export function getPostScopeLabel(post: Post): string {
+  if (post.is_daily) return "비야구 게시판";
   const { team, heroKboId } = deriveBrandContext(post);
   if (heroKboId) {
     const nm = findPlayerByKboId(heroKboId)?.name;

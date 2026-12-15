@@ -4,7 +4,7 @@ import { fetchPlayerResource } from "@/lib/stats/player-resource-client";
 
 import { useState, useEffect, useCallback } from "react";
 import { useSafeBack } from "@/lib/hooks/useSafeBack";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft, Share2, PenLine } from "lucide-react";
 import Link from "next/link";
@@ -22,8 +22,7 @@ import type { Post } from "@/lib/supabase/usePosts";
 import { supabase } from "@/lib/supabase/client";
 import WritePost from "@/components/community/WritePost";
 import WritePhotoPost from "@/components/community/WritePhotoPost";
-import WritePoll from "@/components/community/WritePoll";
-import WriteEntrySheet from "@/components/community/WriteEntrySheet";
+import CommunityWriteFlow from "@/components/community/CommunityWriteFlow";
 import PhotoFeed from "@/components/community/PhotoFeed";
 import { useBadgeCheck } from "@/lib/hooks/useBadgeCheck";
 import { useAuth } from "@/lib/supabase/AuthContext";
@@ -95,13 +94,11 @@ export default function PlayerBoardPage() {
 
   const [player, setPlayer] = useState<PlayerData | null>(null);
   const [loading, setLoading] = useState(true);
-  const router = useRouter(); // 투표 생성 완료 후 이동(WritePoll onCreated). router 선언은 #914 핫픽스가 단일 owner(main 반영됨).
   const goBack = useSafeBack("/community");
   const [activeTab, setActiveTab] = useState<"stats" | "games" | "board">("stats");
   const [showEntry, setShowEntry] = useState(false);
   const [showWrite, setShowWrite] = useState(false);
   const [showPhoto, setShowPhoto] = useState(false);
-  const [showPoll, setShowPoll] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
   const [statSeason, setStatSeason] = useState<2025 | 2026>(2026);
   // 통산 뷰 토글 — 기본은 시즌 기록, 선택 시 같은 UI로 KBO 공식 통산 기록 표시.
@@ -139,10 +136,11 @@ export default function PlayerBoardPage() {
     const cols = "id, author_id, board_type, board_id, content_type, title, content, image_urls, video_urls, like_count, comment_count, created_at, is_hidden, game_id, player_tags, team_tags, hashtags, author_team_id_snapshot, click_view_count, impression_view_count, profiles(nickname, team_id, grade, points, avatar_url)";
 
     // 1) 선수 게시판 직접 게시물 (글·사진 모두)
+    // query-guard: bounded -- 선수 탭은 직접 글 중 최근 50건만 미리보기.
     const boardQuery = supabase
       .from("posts")
       .select(cols)
-      .eq("board_type", "player")
+      .eq("is_daily", false).eq("board_type", "player")
       .eq("board_id", kboId)
       .neq("is_hidden", true)
       .order("created_at", { ascending: false })
@@ -150,12 +148,13 @@ export default function PlayerBoardPage() {
 
     // 2) 다른 게시판에서 player_tags로 태그된 게시물 (cross-board, 글·사진 모두)
     const tag = formatPlayerTag(kboId, playerName);
+    // query-guard: bounded -- 선수 탭은 다른 게시판 태그 글 중 최근 50건만 미리보기.
     const tagQuery = supabase
       .from("posts")
       .select(cols)
       // player_tags is JSONB. Pass a JSON string so PostgREST sends
       // cs.["69100:구본혁"] instead of the invalid array literal cs.{69100:구본혁}.
-      .contains("player_tags", JSON.stringify([tag]))
+      .eq("is_daily", false).contains("player_tags", JSON.stringify([tag]))
       .neq("is_hidden", true)
       .neq("board_type", "player") // 선수 게시판 중복 방지
       .order("created_at", { ascending: false })
@@ -744,20 +743,9 @@ export default function PlayerBoardPage() {
       </button>
       )}
 
-      {/* ⑦ 글쓰기 진입: 사진글/일반글 타입 선택 먼저 */}
-      <WriteEntrySheet
-        isOpen={showEntry}
+      <CommunityWriteFlow mode={showEntry ? "entry" : null} initialDaily={false}
         onClose={() => setShowEntry(false)}
-        onChoosePhoto={() => { setShowEntry(false); setShowPhoto(true); }}
-        onChooseText={() => { setShowEntry(false); setShowWrite(true); }}
-        onChoosePoll={() => { setShowEntry(false); setShowPoll(true); }}
-      />
-
-      <WritePoll
-        isOpen={showPoll}
-        onClose={() => setShowPoll(false)}
-        onCreated={(postId) => { setShowPoll(false); router.push(`/community/free/${postId}`); }}
-      />
+        onBaseballCompose={kind => kind === "photo" ? setShowPhoto(true) : setShowWrite(true)} />
 
       <LoginSheet isOpen={showLogin} onClose={() => setShowLogin(false)} />
       <WritePost

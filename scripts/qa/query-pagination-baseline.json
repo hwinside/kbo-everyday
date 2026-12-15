@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generatedFrom": "463a3f56345821fab64541e3da4ea111111b7393",
+  "generatedFrom": "0c1904c25b1342ee24740c033d942e011555da1f",
   "violations": {
     "0034fe9a6a6cff327c64": {
       "count": 1,
@@ -730,13 +730,6 @@
       "subject": "<dynamic>",
       "detail": "classify this relation or add an explicit bounded annotation before querying it"
     },
-    "89ebfc8dbc9e777441e9": {
-      "count": 1,
-      "kind": "ambiguous_growing_limit",
-      "file": "src/app/(main)/community/players/[playerId]/page.tsx",
-      "subject": "posts",
-      "detail": "growing-table limit requires an explicit bounded annotation or a structurally verified keyset helper"
-    },
     "8a43c43bcfa136bee4b9": {
       "count": 1,
       "kind": "ambiguous_growing_limit",
@@ -1128,13 +1121,6 @@
       "file": "src/app/api/cron/daily-analysis-live/route.ts",
       "subject": "claim_daily_analysis_live",
       "detail": "RPC row cardinality must be allowlisted or annotated"
-    },
-    "e24133a1425715405ad9": {
-      "count": 1,
-      "kind": "ambiguous_growing_limit",
-      "file": "src/app/(main)/community/players/[playerId]/page.tsx",
-      "subject": "posts",
-      "detail": "growing-table limit requires an explicit bounded annotation or a structurally verified keyset helper"
     },
     "e36fc24ae84041af3101": {
       "count": 1,

@@ -35,8 +35,7 @@ globalThis.__searchQA = {
     assert.ok(table === "posts" || table === "likes", `unexpected table: ${table}`);
     const args = { before_id: null };
     const query = {
-      select() { return query; }, neq() { return query; },
-      eq() { return query; },
+      select() { return query; }, neq() { return query; }, eq(key,value) { if(table === "posts") {assert.equal(key,"is_daily"); assert.equal(value,globalThis.__searchQA.daily ?? false);} return query; },
       in() { return table === "likes" ? Promise.resolve({ data: [] }) : query; },
       lt(column, value) { assert.equal(column, "id"); args.before_id = value; return query; },
       order() { return query; },
@@ -68,14 +67,14 @@ const stubs = {
   "next/navigation": 'export const useSearchParams=()=>new URLSearchParams(window.location.search); export const useRouter=()=>({push(){}});',
   "./client": 'export const supabase={rpc:(...args)=>globalThis.__searchQA.rpc(...args),from:(...args)=>globalThis.__searchQA.from(...args)};',
   "AuthContext": 'export const useAuth=()=>({user:globalThis.__searchQA.user??null,loading:false});',
-  "useBlock": 'const blockedIds=new Set(); export const useBlockedIds=()=>({blockedIds});',
+  "useBlock": 'const blockedIds=new Set(); export const useBlockedIds=()=>({blockedIds,loadedFor:globalThis.__searchQA.user?.id,...globalThis.__searchQA.blocks});',
   "player-roster": 'export const kboIdsForTeamSlug=()=>[];',
   "usePosts": 'export const createPost=async()=>{}; export const toggleLike=async()=>{};',
   "useFeedScrollRestore": 'export const useFeedScrollRestore=()=>{};',
   "PhotoFeed": 'import React from "react"; export default ({posts})=>React.createElement("section",{},posts.map(p=>React.createElement("article",{"data-post-id":p.id,key:p.id},p.title)));',
   "lucide-react": 'import React from "react"; export const Pencil=()=>null; export const Search=()=>null; export const X=()=>null;',
 };
-const overlays = new Set(["WritePost", "WritePhotoPost", "WritePoll", "WriteEntrySheet", "LoginSheet"]);
+const overlays = new Set(["CommunityWriteFlow", "WritePost", "WritePhotoPost", "WritePoll", "WriteEntrySheet", "LoginSheet"]);
 let mounted;
 try {
   const bundle = await build({
@@ -90,7 +89,7 @@ try {
       export { feedKeyFor } from './src/lib/community/feed-search';
       export { createRoot, Page }; export const act=React.act;
       export const page=()=>React.createElement(Page);
-      const Hook=({q,restorePath})=>{globalThis.__searchQA.feed=useUnifiedFeed({kind:'all',q},20,restorePath?{restorePath}:undefined);return null;};
+      const Hook=({q,restorePath})=>{globalThis.__searchQA.feed=useUnifiedFeed(globalThis.__searchQA.daily?{kind:'daily'}:{kind:'all',q},20,restorePath?{restorePath}:undefined);return null;};
       export const hook=(q,restorePath)=>React.createElement(Hook,{q,restorePath});
     ` },
     plugins: [{ name: "rpc-boundary", setup(b) {
@@ -291,6 +290,32 @@ try {
     assert.equal(globalThis.__searchQA.feed.posts[0].id, 600);
   }
   console.log("PASS pending retry/reload → new search: stale success/failure ignored; active lock preserved");
+  const qa = globalThis.__searchQA;
+  for (const daily of [true,false]) {
+    qa.daily = daily;
+    qa.user = {id:'reader'};
+    let retries = 0;
+    qa.blocks = { loadedFor:'old-user', blockedIds:new Set(), refresh:async()=>{retries++;} };
+    await mount(app.hook(null));
+    await respond(0,[rows(42,1)[0],{...rows(41,1)[0],author_id:'visible'}]);
+    assert.equal(qa.feed.posts.length,0,'no flash while block owner changes');
+    qa.blocks.loadedFor='reader';
+    qa.blocks.failed=true;
+    await act(async()=>mounted.render(app.hook(null)));
+    assert.equal(qa.feed.posts.length,0,'fail closed');
+    assert.ok(qa.feed.fetchError);
+    await act(async()=>{void qa.feed.reload();});
+    assert.equal(retries,1);
+    qa.blocks.failed=false;
+    qa.blocks.blockedIds=new Set(['qa-author']);
+    await act(async()=>mounted.render(app.hook(null)));
+    if (calls.length>1) await respond(1,[rows(42,1)[0],{...rows(41,1)[0],author_id:'visible'}]);
+    assert.deepEqual(qa.feed.posts.map(p=>p.id),[41]);
+    qa.blocks.blockedIds=new Set(['qa-author','visible']);
+    await act(async()=>mounted.render(app.hook(null)));
+    assert.equal(qa.feed.posts.length,0,'a new block hides rendered posts');
+  }
+  console.log('PASS daily and baseball: blocked rows, owner change, failure, retry');
 } finally {
   globalThis.setTimeout = realSetTimeout;
   globalThis.clearTimeout = realClearTimeout;

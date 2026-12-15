@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
 
 
   let body: {
+    daily?: unknown;
     title?: unknown;
     content?: unknown;
     allowMultiple?: unknown;
@@ -193,7 +194,7 @@ export async function POST(request: NextRequest) {
   // 클라이언트 버튼 disabled 만으로는 직접 POST 를 막지 못하므로 서버가 경계다.
   // ⚠️ 합쳐진 teamTags Set 이 아니라 **explicitTeamTags** 를 봐야 한다 — Set 은 이미 팀 선지에서
   // 파생된 값을 담고 있어서 body.teamTags=[] 여도 항상 통과한다(삼순 2차 NO-GO 2026-08-06).
-  if (explicitTeamTags.length === 0) {
+  if (body.daily !== true && explicitTeamTags.length === 0) {
     return NextResponse.json(
       { error: "팀을 최소 1개 선택해주세요 (모든 팀에 공개하려면 10개 구단을 모두 선택)" },
       { status: 400 },
@@ -226,16 +227,18 @@ export async function POST(request: NextRequest) {
   }
 
   const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.rpc("create_poll", {
+  const args = {
     p_author_id: verified.user.id,
     p_title: title,
     p_content: typeof body.content === "string" ? body.content : null,
     p_allow_multiple: body.allowMultiple === true,
     p_closes_at: new Date(body.closesAt).toISOString(),
     p_options: options,
-    p_team_tags: [...teamTags],
-    p_player_tags: playerTags,
-  });
+  };
+  // query-guard: bounded -- both creation RPCs return a single bigint post ID.
+  const { data, error } = body.daily === true
+    ? await supabase.rpc("create_daily_poll", args)
+    : await supabase.rpc("create_poll", { ...args, p_team_tags: [...teamTags], p_player_tags: playerTags });
 
   if (error) {
     const status = rpcErrorStatus(error.code);

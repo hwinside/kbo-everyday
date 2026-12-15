@@ -1,6 +1,6 @@
 "use client";
 
-import { blockState } from "@/lib/community/topics";
+import { blockState, commentFailure } from "@/lib/community/topics";
 
 import { deviceAwareFetch } from "@/lib/moderation/device-session-client";
 
@@ -358,7 +358,7 @@ export default function PostDetail({ postId }: PostDetailProps) {
       setReplyTo(null);
     } catch (err) {
       console.error("[PostDetail] createComment failed:", err);
-      alert("댓글 저장에 실패했어요");
+      alert(commentFailure(err));
     }
   }
 
@@ -385,7 +385,7 @@ export default function PostDetail({ postId }: PostDetailProps) {
       setReplyTo(null);
     } catch (err) {
       console.error("[PostDetail] GIF comment failed:", err);
-      alert("GIF 전송에 실패했어요");
+      alert(commentFailure(err, "GIF 전송에 실패했어요"));
     }
   }
 
@@ -426,7 +426,7 @@ export default function PostDetail({ postId }: PostDetailProps) {
       setReplyTo(null);
     } catch (err) {
       console.error("[PostDetail] image comment failed:", err);
-      alert(err instanceof Error ? err.message : "이미지 업로드에 실패했어요");
+      alert(commentFailure(err, err instanceof Error ? err.message : "이미지 업로드에 실패했어요"));
     } finally {
       setUploadingImage(false);
     }

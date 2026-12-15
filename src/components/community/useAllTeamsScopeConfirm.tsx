@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
+import { ALL_TEAMS_WARNING } from "@/lib/utils/post-scope";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -23,14 +24,10 @@ import { motion, AnimatePresence } from "framer-motion";
  *   ... return (<> ...컴포저... {allTeamsScopeDialog} </>)
  */
 export function useAllTeamsScopeConfirm() {
+  const titleId = useId();
+  const warningId = useId();
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const resolverRef = useRef<((v: boolean) => void) | null>(null);
-
-  // portal 대상(document.body)은 클라이언트 마운트 후에만 존재.
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const confirmAllTeamsScope = useCallback(() => {
     setOpen(true);
@@ -64,18 +61,17 @@ export function useAllTeamsScopeConfirm() {
             transition={{ type: "spring", damping: 26, stiffness: 320 }}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={warningId}
             data-all-teams-scope-confirm
-            className="fixed left-1/2 top-1/2 z-[10050] w-[min(20rem,calc(100vw-2.5rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-bg-secondary p-5 shadow-xl"
+            className="fixed left-1/2 top-1/2 z-[10050] max-h-[90dvh] overflow-y-auto w-[min(20rem,calc(100vw-2.5rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-bg-secondary p-5 shadow-xl"
           >
-            <p className="text-base font-semibold text-text-primary">전체구단 공개 확인</p>
-            <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-              전체구단과 관련된 게시물이 아닌 것으로 판단될 경우 공개범위가 제한될 수 있습니다.
-              <br />
-              전체구단과 관련된 내용인가요?
-              <br />
-              <span className="text-text-tertiary">
-                아니요를 누르면 등록하지 않고 공개범위가 최애팀으로 변경돼요.
-              </span>
+            <h2 id={titleId} className="text-base font-bold text-text-primary">전체 팀에 등록할까요?</h2>
+            <p id={warningId} className="mt-3 rounded-xl border-l-4 border-accent bg-accent/10 p-3 text-sm font-semibold leading-relaxed text-text-primary break-keep">
+              {ALL_TEAMS_WARNING}
+            </p>
+            <p className="mt-3 text-xs leading-relaxed text-text-secondary">
+              ‘태그 다시 선택’을 누르면 글은 그대로예요. 최애팀이 있으면 해당 팀만 남고, 없으면 선택한 팀이 유지돼요.
             </p>
             <div className="mt-5 flex gap-2">
               <button
@@ -84,7 +80,7 @@ export function useAllTeamsScopeConfirm() {
                 data-scope-confirm-no
                 className="flex-1 rounded-xl bg-bg-tertiary py-3 text-sm font-semibold text-text-secondary"
               >
-                아니요
+                태그 다시 선택
               </button>
               <button
                 type="button"
@@ -92,7 +88,7 @@ export function useAllTeamsScopeConfirm() {
                 data-scope-confirm-yes
                 className="flex-1 rounded-xl bg-accent py-3 text-sm font-semibold text-white"
               >
-                예
+                전체 팀에 등록
               </button>
             </div>
           </motion.div>
@@ -101,8 +97,8 @@ export function useAllTeamsScopeConfirm() {
     </AnimatePresence>
   );
 
-  // 마운트 전(SSR/최초 렌더)에는 아무것도 렌더하지 않는다. 이후엔 body 로 portal.
-  const allTeamsScopeDialog = mounted ? createPortal(content, document.body) : null;
+  // SSR에서는 닫힌 상태이며, 브라우저에서만 body에 띄운다.
+  const allTeamsScopeDialog = typeof document === "undefined" ? null : createPortal(content, document.body);
 
   return { confirmAllTeamsScope, allTeamsScopeDialog };
 }

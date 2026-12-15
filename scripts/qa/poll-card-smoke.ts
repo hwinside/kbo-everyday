@@ -217,11 +217,8 @@ async function fetchMockSection() {
   ok("PhotoFeed: PollCardSlot 에 loaded/onRetry 배선", /loaded=\{pollResolved\.has\(post\.id\)\}/.test(photoFeed) && photoFeed.includes("onRetry={() => retryPoll"));
   ok("PhotoFeed: fetchPollSummaries(ids) 배치 조회", photoFeed.includes("fetchPollSummaries(ids)"));
 
-  // — 자유게시판(free): usePosts('poll','poll') 병합 → PostList —
   const freePage = readSrc("app/(main)/community/free/page.tsx");
-  ok("free page: usePosts('poll','poll') 병합", /usePosts\(\s*["']poll["']\s*,\s*["']poll["']\s*\)/.test(freePage));
-  ok("free page: pollRaw 를 poll 로 병합", /pollRaw\.map\(\(p\) => toPost\(p, "poll"\)\)/.test(freePage));
-  ok("free page: <PostList> 로 렌더", /<PostList\b/.test(freePage));
+  ok("free page: daily keyset feed includes polls through PhotoFeed", freePage.includes('kind: "daily"') && freePage.includes('<PhotoFeed'));
 
   // — 선수 페이지(player): player_tags cross-board → PhotoFeed. poll 을 배제하면 실패 —
   const playerPage = readSrc("app/(main)/community/players/[playerId]/page.tsx");
@@ -241,6 +238,9 @@ async function fetchMockSection() {
   const teamPage = readSrc("app/(main)/community/teams/[teamId]/page.tsx");
   ok("team page: useUnifiedFeed({kind:'team'}) → <PhotoFeed>", /useUnifiedFeed\(\s*\{\s*kind:\s*"team"/.test(teamPage) && /<PhotoFeed\b/.test(teamPage));
 
+  for (const page of [allPage,teamPage,freePage,playerPage,readSrc("app/(main)/community/players/page.tsx")]) {
+    ok("게시판 작성 시 게시판 선택 가능", page.includes("<CommunityWriteFlow") && readSrc("components/community/WriteEntrySheet.tsx").includes("<BoardPicker daily={daily}"));
+  }
   // useUnifiedFeed all 분기 board_type 집합에 poll 포함(전체글 도달성). 끊기면 실패.
   const unified = readSrc("lib/supabase/useUnifiedFeed.ts");
   ok(
@@ -275,6 +275,7 @@ async function fetchMockSection() {
   {
     const { q, calls } = recordingQuery();
     applyBoardFilter(q as never, { kind: "team", teamId: "lg" });
+    ok("team excludes daily before paging",calls.some(c=>c.method==="eq" && c.args[0]==="is_daily" && c.args[1]===false));
     const orCall = calls.find((c) => c.method === "or");
     ok("applyBoardFilter team → .or 로 team_tags(board_type 무관) 필터", !!orCall && String(orCall.args[0]).includes('team_tags.cs.["lg"]'));
     ok(
@@ -284,7 +285,13 @@ async function fetchMockSection() {
   }
   {
     const { q, calls } = recordingQuery();
+    applyBoardFilter(q as never, { kind: "daily" });
+    ok("daily feed includes polls",calls.some(c=>c.method==="in" && (c.args[1] as string[]).includes("poll")) && calls.some(c=>c.method==="eq" && c.args[0]==="is_daily" && c.args[1]===true));
+  }
+  {
+    const { q, calls } = recordingQuery();
     applyBoardFilter(q as never, { kind: "all" });
+    ok("baseball excludes daily before paging",calls.some(c=>c.method==="eq" && c.args[0]==="is_daily" && c.args[1]===false));
     const inCall = calls.find((c) => c.method === "in");
     ok("applyBoardFilter all → board_type in 목록에 poll 포함", !!inCall && (inCall.args[1] as string[]).includes("poll"));
   }
