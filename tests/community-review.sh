@@ -29,3 +29,7 @@ start = sql.index('CREATE OR REPLACE FUNCTION public.create_poll(')
 Path(sys.argv[1]).write_text(sql[start:sql.index('$$;', start)+3])
 PY
 psql -X -q -v ON_ERROR_STOP=1 -v boards="$boards" -v poll_rpc="$d/create_poll.sql" -h "$d" -d boards -f tests/community-boards.sql
+node --test tests/allteam-restore.test.mjs
+python3 -B tests/allteam-notice.py
+createdb -h "$d" restore_fixture
+psql -X -q -v ON_ERROR_STOP=1 -h "$d" -d restore_fixture -f tests/allteam-restore.sql
