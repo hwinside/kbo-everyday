@@ -82,6 +82,18 @@
       "tier": "ci"
     },
     {
+      "name": "qa:la-score-correction",
+      "tier": "ci"
+    },
+    {
+      "name": "qa:la-score-guard-latency",
+      "tier": "ci"
+    },
+    {
+      "name": "qa:la-broadcast-score-guard-latency",
+      "tier": "ci"
+    },
+    {
       "name": "qa:widget-result-pitchers",
       "tier": "ci"
     },
