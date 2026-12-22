@@ -7,6 +7,65 @@ import { answerQuestion, resolveHoldAnswer, HISTORY_HOLD_ANSWER, matchGlossary, 
 import { validateRagResponse, type RagEvidence } from '../src/lib/baseball-qa/rag/retrieve';
 import { isTermOriginQuestion, TERM_UNVERIFIED, UNVERIFIED_TERM_ANSWER, UNVERIFIED_TERM_CORRECTION_ANSWER, termKnowledgeCacheKey, TERM_KNOWLEDGE_CACHE_VERSION } from '../src/lib/baseball-qa/term-knowledge';
 
+const comparisonTerms = [
+  { term: '볼넷', aliases: ['4구', '포볼', 'BB'], answer: '볼 네 개' },
+  { term: '몸에 맞는 공', aliases: ['사구', 'HBP', '빈볼'], answer: '투구에 맞음' },
+  { term: '사사구', aliases: ['볼넷과 몸에 맞는 공'], answer: '볼넷은 볼 네 개, 몸에 맞는 공은 투구가 몸에 맞은 경우입니다.' },
+];
+test('comparison binds both complete operands to a reviewed joint definition only', async () => {
+  for (const question of ['사구와 4구의 차이가 뭐야?', '볼넷과 몸에 맞는 공은 어떻게 달라?', 'HBP랑 BB 차이', '포볼이랑 사구 차이점은?']) {
+    const h = harness(true);
+    h.deps.loadGlossary = async () => comparisonTerms;
+    h.deps.loadPlayers = async () => ROSTER_PLAYERS;
+    let logged = '';
+    h.deps.log = async entry => { logged = entry.answer ?? ''; };
+    const result = await answerQuestion('test', question, h.deps);
+    assert.equal(result.source, 'dictionary', question);
+    assert.equal(result.answer, comparisonTerms[2].answer);
+    assert.equal(logged, result.answer);
+    assert.equal(h.calls, 0);
+  }
+  for (const q of ['사구와 4구 최다 기록 차이', '고의사구와 4구 차이', '자동고의4구와 사구 차이', '빈볼과 볼넷 차이', '김광현 사구와 볼넷 차이', 'BB랑 4구 차이', '사구와 4구 차이 수치', '사구와 14구 차이']) {
+    assert.notEqual(matchGlossary(comparisonTerms, q)?.term, '사사구', q);
+  }
+  assert.equal(matchGlossary(comparisonTerms.slice(0, 2), '사구와 볼넷 차이'), null);
+  assert.equal(matchGlossary([...comparisonTerms, { term: '다른 뜻', aliases: ['사구'], answer: 'X' }], '사구와 볼넷 차이'), null);
+});
+
+test('comparison intent is independent of particle, order and question ending', async () => {
+  const requests = [
+    '사구와 4구 차이점이 뭐야', '볼넷 사구 무슨 차이야', '4구랑 사구 차이가 뭐지',
+    '사구 4구 차이 뭐임', '볼넷이랑 사구 차이 머야', '볼넷 사구 차이점 좀',
+    '사구랑 볼넷 뭐가 다른가요', '사구 볼넷 어떻게 다른데', '4구와 사구 다른 거야',
+    '사구 볼넷 차이', '볼넷 vs 사구', '비교: 사구, 볼넷', 'HBP vs BB', '4구 사구 차이 알려주세요',
+  ];
+  for (const q of requests) {
+    const h = harness(true);
+    h.deps.loadGlossary = async () => comparisonTerms;
+    h.deps.loadPlayers = async () => ROSTER_PLAYERS;
+    const result = await answerQuestion('test', q, h.deps);
+    assert.equal(result.answer, comparisonTerms[2].answer, q);
+    assert.equal(result.source, 'dictionary');
+    assert.equal(h.calls, 0);
+  }
+});
+
+test('joint aliases are data-driven, unambiguous and require exactly two full terms', () => {
+  const terms = [...comparisonTerms,
+    { term: '스트라이크', aliases: [], answer: 'A' }, { term: '볼', aliases: [], answer: 'B' },
+    { term: '완봉', aliases: [], answer: 'C' }, { term: '완투', aliases: [], answer: 'D' }];
+  for (const q of ['스트라이크와 볼 차이', '완봉과 완투 차이', '사구와 볼넷 중 뭐가 더 많아',
+    '4구 사구 사구 차이', '4구 볼넷 사구 비교', '사구 vs 볼넷 2026', '김광현 볼넷 vs 사구',
+    '볼넷 vs 사구 차이가 없지?', '4구 사구 차이 몇 개야', '사구랑 볼넷 기록 차이', '고의사구 vs 볼넷',
+    '빈볼 vs 볼넷', '사사구 vs 볼넷', '자동고의4구 vs 사구', '볼넷 사구', '14구 vs 사구']) {
+    assert.equal(matchGlossary(terms, q), null, q);
+  }
+  const pair = { term: '공동 설명', aliases: ['완봉과 완투'], answer: '검수된 두 용어의 설명' };
+  assert.equal(matchGlossary([...terms, pair], '완투 vs 완봉'), pair);
+  assert.equal(matchGlossary([...terms, pair, { ...pair, term: '충돌' }], '완투 vs 완봉'), null);
+  assert.equal(matchGlossary([...terms, { ...pair, aliases: ['스트라이크와 볼'] }], '스트라이크 vs 볼'), null);
+});
+
 const raw = (correctsPrevious = false): LlmResult => ({ text: JSON.stringify({ status: TERM_UNVERIFIED, correctsPrevious, answer: '세븐히트는 타자가 일곱 번 타석에 서는 공식 야구 용어입니다.' }), inputTokens: 20, outputTokens: 10 });
 const evidence: RagEvidence = { content: '안타는 타자가 친 공으로 안전하게 진루하는 기록이다.', pageTitle: '공식야구규칙', canonicalUrl: 'https://www.koreabaseball.com/Reference/Etc/GameRule.aspx', revision: '2026', sectionPath: '기록', asOf: '2026-09-18', sourceGrade: 'tier1' };
 function harness(official = false) {

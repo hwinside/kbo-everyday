@@ -4870,7 +4870,61 @@ export function matchGlossary(entries: GlossaryEntry[], question: string): Gloss
   const verified = verifiedDefinitionIndex.get(raw) ?? verifiedDefinitionIndex.get(key);
   if (verified && (key.length > 1 || raw === `${key}이란` || raw === `${key}란`
     || originalSpellingScope(question) !== question)) return verified;
-  return matchTopicIntroduction(question) ?? matchQuantityGlossary(entries, question);
+  return matchTopicIntroduction(question) ?? matchQuantityGlossary(entries, question)
+    ?? matchJointDefinition(entries, question);
+}
+
+// Comparison is a relation, not a list of question templates. Mask both
+// operands first, then account for the rest of the input. Never drop a
+// qualifier (a player, count, season, stat or third term) to force a match.
+function matchJointDefinition(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
+  const text = normalizeKey(question);
+  if (!/차이|비교|다르|다른|달라|vs/u.test(text) || /[^가-힣a-z0-9]/u.test(text)) return null;
+
+  // Only explicit two-term aliases on a reviewed entry can supply the answer.
+  // Resolve the alias against canonical terms, not arbitrary substrings.
+  const owners = new Map<string, GlossaryEntry | null>();
+  const pairs: { entry: GlossaryEntry; operands: string[] }[] = [];
+  for (const entry of entries) {
+    for (const name of [entry.term, ...entry.aliases]) {
+      const pair = name !== entry.term && name.match(/^(.+)(?:과|와)\s+(.+)$/u);
+      if (pair) {
+        pairs.push({ entry, operands: pair.slice(1).map(normalizeKey) });
+        continue;
+      }
+      const key = normalizeKey(name);
+      if (key.length < 2) continue;
+      owners.set(key, owners.has(key) && owners.get(key) !== entry ? null : entry);
+    }
+  }
+  const names = [...owners.keys()].filter(key => text.includes(key)).sort((a, b) => b.length - a.length);
+  const terms: GlossaryEntry[] = [];
+  let rest = "";
+  for (let i = 0; i < text.length;) {
+    const name = names.find(key => text.startsWith(key, i));
+    if (!name) { rest += text[i++]; continue; }
+    const owner = owners.get(name);
+    // 빈볼 implies intent; not every hit batter is intentional.
+    if (!owner || name === "빈볼") return null;
+    terms.push(owner);
+    rest += "@";
+    i += name.length;
+  }
+  if (terms.length !== 2 || terms[0] === terms[1]) return null;
+
+  // Reuse the shared question normalizer for request endings. Only function
+  // words and comparison morphology may remain around the masked operands.
+  const relation = rest.replace(/차이점?|비교|다르|다른|달라|vs/gu, "#");
+  if (!relation.includes("#")) return null;
+  const residue = normalizeQuestion(relation.replace(/머야/gu, "뭐야"))
+    .replace(/이랑|하고|랑|와|과|어떻게|무슨|뭐가|뭐|거야|좀|[@#은는이가의를을데야]/gu, "");
+  if (residue) return null;
+  const matches = pairs.filter(({ entry, operands }) => !terms.includes(entry)
+    && operands[0] !== operands[1] && operands.every(key => {
+      const owner = owners.get(key);
+      return owner && normalizeKey(owner.term) === key && terms.includes(owner);
+    }));
+  return matches.length === 1 && matches[0].entry.answer.trim() ? matches[0].entry : null;
 }
 
 function matchQuantityGlossary(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
