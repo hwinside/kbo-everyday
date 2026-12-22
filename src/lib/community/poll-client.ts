@@ -20,6 +20,7 @@ export type PollOptionInput = {
 };
 
 export type CreatePollInput = {
+  daily?: boolean;
   title: string;
   content?: string;
   allowMultiple: boolean;
@@ -96,6 +97,7 @@ export async function createPoll(input: CreatePollInput): Promise<number> {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await authHeader()) },
     body: JSON.stringify({
+      daily: input.daily === true,
       title: input.title,
       content: input.content ?? "",
       allowMultiple: input.allowMultiple,

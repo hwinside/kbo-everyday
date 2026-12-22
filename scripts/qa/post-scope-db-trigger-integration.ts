@@ -115,7 +115,9 @@ const CHECK_VIOLATION = "23514";
 async function main() {
   console.log("\n글 공개범위 DB 경계 — 실제 Postgres 행동 검증\n");
 
-  const scopeMigration = findMigration(/posts_require_team_scope/);
+  // Test the original trigger installation and its idempotence. The later
+  // function replacement is exercised with both boards in tests/community-boards.sql.
+  const scopeMigration = findMigration(/CREATE\s+TRIGGER\s+a_posts_require_team_scope_trg\b/i);
   // poll 계약은 재정의 migration 이 따로 있다(20260728). 실제 운영처럼 **순서대로 전부** 적재해야
   // 최종 트리거 상태가 Production 과 같아진다. 하나만 골라 올리면 순서 주장(⑦)이 헛것이 된다.
   const pollMigrations = findMigrations(/CREATE OR REPLACE FUNCTION public\.poll_posts_edit_lock/);

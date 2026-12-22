@@ -4870,7 +4870,61 @@ export function matchGlossary(entries: GlossaryEntry[], question: string): Gloss
   const verified = verifiedDefinitionIndex.get(raw) ?? verifiedDefinitionIndex.get(key);
   if (verified && (key.length > 1 || raw === `${key}이란` || raw === `${key}란`
     || originalSpellingScope(question) !== question)) return verified;
-  return matchTopicIntroduction(question) ?? matchQuantityGlossary(entries, question);
+  return matchTopicIntroduction(question) ?? matchQuantityGlossary(entries, question)
+    ?? matchJointDefinition(entries, question);
+}
+
+// Comparison is a relation, not a list of question templates. Mask both
+// operands first, then account for the rest of the input. Never drop a
+// qualifier (a player, count, season, stat or third term) to force a match.
+function matchJointDefinition(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
+  const text = normalizeKey(question);
+  if (!/차이|비교|다르|다른|달라|vs/u.test(text) || /[^가-힣a-z0-9]/u.test(text)) return null;
+
+  // Only explicit two-term aliases on a reviewed entry can supply the answer.
+  // Resolve the alias against canonical terms, not arbitrary substrings.
+  const owners = new Map<string, GlossaryEntry | null>();
+  const pairs: { entry: GlossaryEntry; operands: string[] }[] = [];
+  for (const entry of entries) {
+    for (const name of [entry.term, ...entry.aliases]) {
+      const pair = name !== entry.term && name.match(/^(.+)(?:과|와)\s+(.+)$/u);
+      if (pair) {
+        pairs.push({ entry, operands: pair.slice(1).map(normalizeKey) });
+        continue;
+      }
+      const key = normalizeKey(name);
+      if (key.length < 2) continue;
+      owners.set(key, owners.has(key) && owners.get(key) !== entry ? null : entry);
+    }
+  }
+  const names = [...owners.keys()].filter(key => text.includes(key)).sort((a, b) => b.length - a.length);
+  const terms: GlossaryEntry[] = [];
+  let rest = "";
+  for (let i = 0; i < text.length;) {
+    const name = names.find(key => text.startsWith(key, i));
+    if (!name) { rest += text[i++]; continue; }
+    const owner = owners.get(name);
+    // 빈볼 implies intent; not every hit batter is intentional.
+    if (!owner || name === "빈볼") return null;
+    terms.push(owner);
+    rest += "@";
+    i += name.length;
+  }
+  if (terms.length !== 2 || terms[0] === terms[1]) return null;
+
+  // Reuse the shared question normalizer for request endings. Only function
+  // words and comparison morphology may remain around the masked operands.
+  const relation = rest.replace(/차이점?|비교|다르|다른|달라|vs/gu, "#");
+  if (!relation.includes("#")) return null;
+  const residue = normalizeQuestion(relation.replace(/머야/gu, "뭐야"))
+    .replace(/이랑|하고|랑|와|과|어떻게|무슨|뭐가|뭐|거야|좀|[@#은는이가의를을데야]/gu, "");
+  if (residue) return null;
+  const matches = pairs.filter(({ entry, operands }) => !terms.includes(entry)
+    && operands[0] !== operands[1] && operands.every(key => {
+      const owner = owners.get(key);
+      return owner && normalizeKey(owner.term) === key && terms.includes(owner);
+    }));
+  return matches.length === 1 && matches[0].entry.answer.trim() ? matches[0].entry : null;
 }
 
 function matchQuantityGlossary(entries: GlossaryEntry[], question: string): GlossaryEntry | null {
@@ -5115,7 +5169,9 @@ async function answerPlayerDescriptiveQuestion(
   candidate: RagPlayerCandidate,
   remaining: number,
   deps: QaDeps,
-  extras: RagLlmExtras = {},
+  extras: RagLlmExtras,
+  numericQuestion: boolean,
+  verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
 ): Promise<QaResult | null> {
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
@@ -5226,15 +5282,19 @@ async function answerPlayerDescriptiveQuestion(
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다(toneCompliant 와 같은 축).
     // 선수 문서 답변 검증 실패는 질문 이해 실패가 아니다. 재생·로그·즉시 응답을 맞춘다.
-    const answer = renderRagHold(validated);
     const observation = ragObservation("player", question, validated);
-    if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({ answer, source: "unsure", ...observation }, llm));
+    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
+      ? selectTransferFallback(numericQuestion || observation.ragQuestionNumericCount !== 0, verifiedTransfer) : null;
+    const answer = fallback?.answer ?? renderRagHold(validated);
+    const matchPath: MatchPath = fallback ? "history_hold" : "unsure";
+    const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
+    if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({ answer, source: matchPath, ...attribution, ...observation }, llm));
     // 검증 탈락해도 이미 소비한 토큰과 폐기 사유를 남긴다.
     await deps.log({
-      userId, question, questionNorm, matchPath: "unsure", answer,
+      userId, question, questionNorm, matchPath, answer,
       inputTokens: llm.inputTokens ?? null, outputTokens: llm.outputTokens ?? null, ...observation,
     });
-    return { status: 200, answer, source: "unsure", remaining };
+    return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
   const answer = composeRagAnswer(validated.answer, evidence[0]);
   // 본문에는 표시명만 들어간다. 링크는 payload 로 실어 클라가 그 문구에 앵커를 씌운다.
@@ -5598,6 +5658,15 @@ async function buildLiveTeamBlockForCandidate(
   }
 }
 
+export function selectTransferFallback(
+  numericQuestion: boolean,
+  verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
+) {
+  if (numericQuestion) return null;
+  const known = verifiedTransfer?.();
+  return known?.sourceUrl ? known : null;
+}
+
 async function answerTeamRagQuestion(
   userId: string,
   question: string,
@@ -5708,9 +5777,8 @@ async function answerTeamRagQuestion(
     //   질문을 탓하는 말이다.
     // Keep grounded answers and all validation failures intact. Only an explicit
     // lack of evidence may use a separately sourced, verified move.
-    const known = !numericQuestion && validated.kind === "insufficient" && validated.reason === "model_insufficient"
-      ? verifiedTransfer?.() : null;
-    const fallback = known?.sourceUrl ? known : null;
+    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
+      ? selectTransferFallback(numericQuestion, verifiedTransfer) : null;
     const answer = fallback?.answer ?? (numericQuestion ? TEAM_STAT_HOLD_ANSWER : renderRagHold(validated));
     const matchPath: MatchPath = numericQuestion || fallback ? "history_hold" : "unsure";
     const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
@@ -7515,7 +7583,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     if (deps.enablePlayerRag && deps.searchRag && deps.callRagLlm) {
       const descriptive = await answerPlayerDescriptiveQuestion(
         userId, question, questionNorm, playerCandidate, remaining, deps,
-        { context: context ?? undefined, rosterBlock },
+        { context: context ?? undefined, rosterBlock }, statNumericGuard, verifiedTransfer,
       );
       // null = 근거 0건 양보 — generic LLM(roster 블록·직전 턴·숫자 계약 보유)으로 내려간다.
       if (descriptive) return descriptive;

@@ -74,7 +74,7 @@ async function fetchProfilePostsPage(
   // query-guard: bounded-page -- 프로필 글 탭 커서 더보기(한 페이지 20건, 유니크 정렬 created_at+id)
   let query = supabase
     .from("posts")
-    .select("id, title, content, board_type, board_id, content_type, image_urls, video_urls, like_count, comment_count, created_at, team_tags, player_tags")
+    .select("id, title, content, board_type, board_id, is_daily, content_type, image_urls, video_urls, like_count, comment_count, created_at, team_tags, player_tags")
     .eq("author_id", authorId)
     .eq("is_hidden", false);
   if (cursor) query = query.or(profilePostsCursorFilter(cursor));

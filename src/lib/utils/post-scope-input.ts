@@ -14,6 +14,7 @@ import { resolveRosterPlayer } from "@/lib/utils/player-roster";
  */
 
 export interface ScopeSourcePost {
+  is_daily?: boolean;
   player_tags?: string[] | null;
   team_tags?: string[] | null;
   board_type?: string | null;
@@ -21,11 +22,13 @@ export interface ScopeSourcePost {
 }
 
 export interface ScopeInput {
+  is_daily?: boolean;
   player_tags?: string[] | null;
   team_tags?: string[] | null;
 }
 
 export function scopeInputForPost(post: ScopeSourcePost): ScopeInput {
+  if (post.is_daily || (post.board_type === "free" && post.board_id === "daily")) return {is_daily: true};
   const hasTags = (post.player_tags?.length ?? 0) > 0 || (post.team_tags?.length ?? 0) > 0;
   if (hasTags) return { player_tags: post.player_tags, team_tags: post.team_tags };
 

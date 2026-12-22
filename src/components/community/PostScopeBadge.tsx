@@ -18,7 +18,7 @@ import { ALL_TEAMS_LABEL, resolvePostScope, type PostScope } from "@/lib/utils/p
 type Variant = "compact" | "full";
 
 interface Props {
-  post: { player_tags?: string[] | null; team_tags?: string[] | null };
+  post: { is_daily?: boolean; player_tags?: string[] | null; team_tags?: string[] | null };
   variant?: Variant;
   className?: string;
 }
@@ -94,6 +94,8 @@ export default function PostScopeBadge({ post, variant = "full", className = "" 
   const scope = resolvePostScope(post);
   const compact = variant === "compact";
   const wrapper = `inline-flex items-center gap-1 min-w-0 ${className}`;
+
+  if (post.is_daily) return <span className={`${wrapper} text-xs font-semibold text-text-secondary`}>비야구 게시판</span>;
 
   if (scope.kind === "all") {
     return (

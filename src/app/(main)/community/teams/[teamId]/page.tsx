@@ -1,22 +1,16 @@
 "use client";
 
-import { TopicControls, useTopics } from "@/components/community/Topics";
-import { inTopic } from "@/lib/community/topics";
-
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Pencil } from "lucide-react";
 import { getTeamBySlug, getTeamBgColor } from "@/lib/constants/teams";
 import TeamLogo from "@/components/ui/TeamLogo";
+import CommunityWriteFlow from "@/components/community/CommunityWriteFlow";
 import PhotoFeed from "@/components/community/PhotoFeed";
-import WritePost from "@/components/community/WritePost";
-import WritePhotoPost from "@/components/community/WritePhotoPost";
-import WritePoll from "@/components/community/WritePoll";
-import WriteEntrySheet from "@/components/community/WriteEntrySheet";
 import { useAuth } from "@/lib/supabase/AuthContext";
-import LoginSheet from "@/components/auth/LoginSheet";
-import { createPost, toggleLike } from "@/lib/supabase/usePosts";
+import { HomeDailyPreference } from "@/components/community/HomeDailyPreference";
+import { toggleLike } from "@/lib/supabase/usePosts";
 import { useUnifiedFeed } from "@/lib/supabase/useUnifiedFeed";
 import { useFeedScrollRestore } from "@/lib/community/useFeedScrollRestore";
 
@@ -25,27 +19,21 @@ export default function CommunityTeamBoardPage() {
   const teamSlug = params.teamId as string;
   const team = getTeamBySlug(teamSlug);
 
-  const router = useRouter();
   const [showEntry, setShowEntry] = useState(false);
-  const [showPoll, setShowPoll] = useState(false);
-  const [writeOpen, setWriteOpen] = useState(false);
-  const [showPhoto, setShowPhoto] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   // 글·사진 한 스트림 통합 피드 (전체글/팀/선수 동일 컴포넌트 공유).
   // 복원은 이 라우트 경로로 되돌아온 뒤로가기에서만 발동한다(restorePath).
   const feedPath = `/community/teams/${teamSlug}`;
   const {
-    posts: loaded, likedIds, loading, loadingMore, hasMore, loadMore, setPostLiked, reload,
-    feedKey, pageCountRef, pendingScrollY, consumePendingScroll, loadMoreError, retryLoadMore,
+    posts, likedIds, loading, loadingMore, hasMore, loadMore, setPostLiked, reload,
+    feedKey, pageCountRef, pendingScrollY, consumePendingScroll, fetchError, loadMoreError, retryLoadMore,
   } = useUnifiedFeed({ kind: "team", teamId: teamSlug }, 20, { restorePath: feedPath });
 
   // 글 상세 진입 후 뒤로가기로 돌아오면 보던 위치·분량 복원(#cs 제보).
   useFeedScrollRestore({ feedKey, feedPath, pageCountRef, loading, pendingScrollY, consumePendingScroll });
 
-  const topics = useTopics(user?.id);
-  const posts = loaded.filter(post => inTopic(post.content, topics.filter));
 
   // 좋아요: optimistic 토글 → 서버 반영 → 실패/불일치 시 롤백·reconcile. 비로그인은 no-op.
   const handleLike = useCallback(
@@ -68,13 +56,13 @@ export default function CommunityTeamBoardPage() {
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || topics.filter !== "all") return;
+    if (!el) return;
     const io = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting) loadMore();
     }, { rootMargin: "400px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [loadMore, topics.filter]);
+  }, [loadMore]);
 
   if (!team) {
     return (
@@ -107,21 +95,14 @@ export default function CommunityTeamBoardPage() {
         </div>
       </div>
 
-      <TopicControls settings={topics} />
+      {!authLoading && <div className="px-5"><HomeDailyPreference userId={user?.id} /></div>}
       {/* 통합 피드 (글·사진 혼합, 최신순 단일) */}
       <div className="pt-2">
-        {posts.length === 0 && hasMore && topics.filter !== "all" && !loading ? (
-          <p className="py-5 text-center text-sm text-text-secondary">불러온 글 중 이 주제의 글이 없어요.</p>
-        ) : <PhotoFeed posts={posts} loading={loading} onLike={handleLike} likedIds={likedIds} />}
+        {fetchError ? <button type="button" onClick={() => void reload()}>글을 불러오지 못했어요. 다시 시도</button> : <PhotoFeed posts={posts} loading={loading} onLike={handleLike} likedIds={likedIds} />}
       </div>
 
-      {hasMore && topics.filter !== "all" && !loading && (
-        <button type="button" className="min-h-11 w-full text-sm text-accent" disabled={loadingMore}
-          onClick={() => void (loadMoreError ? retryLoadMore() : loadMore())}>
-          {loadingMore ? "불러오는 중…" : loadMoreError ? "다시 시도" : "이전 글 더 보기"}
-        </button>
-      )}
-      {hasMore && topics.filter === "all" && (
+      {loadMoreError && <button type="button" onClick={() => void retryLoadMore()}>다시 시도</button>}
+      {hasMore && (
         <div ref={sentinelRef} className="flex justify-center py-6 text-sm text-text-tertiary">
           {loadingMore ? "불러오는 중…" : ""}
         </div>
@@ -136,57 +117,13 @@ export default function CommunityTeamBoardPage() {
       </button>
 
       {/* ⑦ 글쓰기 진입: 사진글/일반글 타입 선택 먼저 */}
-      <WriteEntrySheet
-        isOpen={showEntry}
-        onClose={() => setShowEntry(false)}
-        onChoosePhoto={() => { setShowEntry(false); setShowPhoto(true); }}
-        onChooseText={() => { setShowEntry(false); setWriteOpen(true); }}
-        onChoosePoll={() => { setShowEntry(false); setShowPoll(true); }}
+      <CommunityWriteFlow
+        initialDaily={false}
+        mode={showLogin ? "login" : showEntry ? "entry" : null}
+        onClose={() => { setShowEntry(false); setShowLogin(false); }}
+        onPosted={reload}
+        teamSlug={teamSlug} teamName={team.name}
       />
-
-      <WritePoll
-        isOpen={showPoll}
-        onClose={() => setShowPoll(false)}
-        onCreated={(postId) => { setShowPoll(false); router.push(`/community/free/${postId}`); }}
-      />
-
-      {/* Write post modal (글·사진 첨부 통합 — 밈 에디터/태그는 S5 통합 컴포저로 이관 예정) */}
-      <WritePost
-        isOpen={writeOpen}
-        onClose={() => setWriteOpen(false)}
-        teamName={team.name}
-        enableTags
-        defaultTeamSlugs={[teamSlug]}
-        onSubmit={async (title, content, imageUrls, _seatInfo, tags) => {
-          await createPost({
-            boardType: "team",
-            boardId: teamSlug,
-            title,
-            content,
-            imageUrls,
-            contentType: "general",
-            // V3 태그 모델: 팀 게시판 글은 해당 팀 태그를 자동 부여해야
-            // team_tags 기준 팀 피드(ad1987be)에 노출됨. 누락 시 자기 팀 탭에서 사라짐.
-            // 피커로 추가/변경한 태그가 있으면 그걸 우선(기본값=해당 팀).
-            teamTags: tags?.teamTags?.length ? tags.teamTags : [teamSlug],
-            playerTags: tags?.playerTags,
-          });
-          reload();
-          setWriteOpen(false);
-        }}
-      />
-
-      <WritePhotoPost
-        isOpen={showPhoto}
-        onClose={() => setShowPhoto(false)}
-        teamName={team.name}
-        boardType="team"
-        boardId={teamSlug}
-        defaultTeamSlugs={[teamSlug]}
-        onSuccess={() => { setShowPhoto(false); reload(); }}
-      />
-
-      {showLogin && <LoginSheet isOpen={showLogin} onClose={() => setShowLogin(false)} />}
     </div>
   );
 }

@@ -1,14 +1,12 @@
 "use client";
 
-import { useTopics } from "@/components/community/Topics";
-import { inTopic } from "@/lib/community/topics";
-
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MessageCircle, Heart, ChevronRight, ChevronDown, PenSquare, FileText, Image as ImageIcon, Video, BarChart3 } from "lucide-react";
 import { useHomePopularFeed, type HomePopularBoard, type HomeCommunityFeedMode } from "@/lib/supabase/useHomePopularFeed";
 
 import { useAuth } from "@/lib/supabase/AuthContext";
+import { useHomeDailyPreference } from "@/components/community/HomeDailyPreference";
 import { getPostDetailPath } from "@/lib/utils/post-share";
 import { getTeamById } from "@/lib/constants/teams";
 import { getTeamColor, getTeamBgColorById } from "@/lib/utils/team";
@@ -271,7 +269,7 @@ function PostRow({ post, mode }: { post: Post; mode: HomeCommunityFeedMode }) {
           </p>
         </div>
         <div className="flex items-center gap-1.5 mt-1 text-[11px] leading-[16px] text-text-secondary">
-          <PostLabel post={post} />
+          {post.is_daily ? <span className="shrink-0">비야구 게시판</span> : <PostLabel post={post} />}
           <span className="shrink-0">{timeAgo(post.created_at)}</span>
           <span className="shrink-0 flex items-center gap-0.5 ml-auto pl-1">
             <MessageCircle size={12} />
@@ -297,21 +295,22 @@ export default function CommunityLatestPosts({ myTeamId, refreshNonce = 0, mode 
   showActions?: boolean;
   onVisibilityChange?: (mode: HomeCommunityFeedMode, visible: boolean) => void;
 }) {
-  // 최신글은 최애팀 단독 공개만(미선택이면 조회/노출 없음). 인기글은 팀 범위와 무관하게 공개 글 전체.
+  // 최신글은 최애팀 단독 글과 비야구 글을 통합(미선택이면 전체). 인기글은 팀 범위와 무관하게 공개 글 전체.
   const myTeam = myTeamId != null ? getTeamById(myTeamId) : null;
   const myTeamSlug = myTeam?.slug ?? null;
   const board: HomePopularBoard = mode === "latest" && myTeamSlug ? { kind: "team", teamId: myTeamSlug } : { kind: "all" };
-  const sectionTitle = mode === "popular" ? "최근 24시간 인기글" : myTeam ? `커뮤니티 최신글(${myTeam.shortName})` : "커뮤니티 최신글";
-  const initialSize = mode === "latest" ? HOME_LATEST_INITIAL : HOME_POPULAR_INITIAL;
-  const { posts: loaded, loading, loadingMore, hasMore, loadMore, reload } = useHomePopularFeed(board, initialSize, HOME_POPULAR_STEP, mode);
   const { user } = useAuth();
-  const { hideDaily } = useTopics(user?.id);
-  const posts = hideDaily ? loaded.filter(p => inTopic(p.content, "baseball")) : loaded;
+  const { hidden } = useHomeDailyPreference(user?.id);
+  const sectionTitle = mode === "popular" ? "최근 24시간 인기글" : myTeam ? `커뮤니티 최신글(${myTeam.shortName}${hidden ? "" : " · 비야구"})` : "커뮤니티 최신글";
+  const initialSize = mode === "latest" ? HOME_LATEST_INITIAL : HOME_POPULAR_INITIAL;
+  const { posts: loaded, loading, loadingMore, hasMore, loadMore, reload } = useHomePopularFeed(board, initialSize, HOME_POPULAR_STEP, mode, hidden);
+  // SQL fills the page. Never render a misclassified server response while hiding daily posts.
+  const posts = hidden ? loaded.filter(post => !post.is_daily) : loaded;
   const [writeMode, setWriteMode] = useState<WriteFlowMode>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const didFocusRef = useRef(false);
 
-  const showList = !loading && (posts.length > 0 || (hideDaily && hasMore));
+  const showList = !loading && (posts.length > 0 || (hidden && hasMore && loaded.length > 0));
   useEffect(() => {
     onVisibilityChange?.(mode, showList);
     return () => onVisibilityChange?.(mode, false);
@@ -401,7 +400,7 @@ export default function CommunityLatestPosts({ myTeamId, refreshNonce = 0, mode 
           aria-busy={loadingMore}
           className="mt-1 flex items-center justify-center gap-1 w-full py-2 text-[13px] font-medium text-text-secondary active:opacity-70 transition-opacity disabled:opacity-50"
         >
-          {HOME_POPULAR_STEP}개 더 보기 <ChevronDown size={15} />
+          {hidden ? "야구 글 " : ""}{HOME_POPULAR_STEP}개 더 보기 <ChevronDown size={15} />
         </button>
       )}
 

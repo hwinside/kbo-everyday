@@ -1,7 +1,5 @@
 "use client";
 
-import { TopicPicker } from "./Topics";
-import { type Topic, topicText } from "@/lib/community/topics";
 
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -9,6 +7,7 @@ import { X, Image as ImageIcon, XCircle, ChevronDown } from "lucide-react";
 import Image from "next/image";
 import imageCompression from "browser-image-compression";
 import { uploadImages, computeImageHashes } from "@/lib/supabase/usePosts";
+import { BoardRule } from "./Topics";
 import TeamTagger from "./TeamTagger";
 import PlayerTagger from "./PlayerTagger";
 import LinkPreview from "./LinkPreview";
@@ -25,7 +24,7 @@ export interface SeatInfo {
   seat?: string;
 }
 
-/** V3 태그 모델: 팀태그 0 + 선수태그 0 = 자유글. */
+/** 야구 게시판은 팀 태그 필수, 비야구 게시판은 태그 없이 저장. */
 export interface PostTags {
   teamTags: string[];
   playerTags: string[];
@@ -38,6 +37,7 @@ interface PlayerTag {
 }
 
 interface WritePostProps {
+  daily?: boolean;
   isOpen: boolean;
   onClose: () => void;
   teamName?: string;
@@ -77,16 +77,17 @@ export default function WritePost({
   initialImageUrls,
   initialSeatInfo,
   submitText,
-  enableTags,
+  daily = false,
+  enableTags: requestedTags,
   defaultTeamSlugs,
   defaultPlayerTag,
 }: WritePostProps) {
+  const enableTags = !daily && requestedTags;
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   // OG 프리뷰용 디바운스 텍스트 — 타이핑마다 og-meta fetch 하지 않도록 600ms 지연.
   const [linkPreviewText, setLinkPreviewText] = useState("");
   const [images, setImages] = useState<WriteImage[]>([]);
-  const [topic, setTopic] = useState<Topic>("baseball");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -121,7 +122,6 @@ export default function WritePost({
   const wasOpenRef = useRef(false);
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      setTopic("baseball");
       setTitle(initialTitle ?? "");
       setContent(initialContent ?? "");
       setImages((initialImageUrls ?? []).map((url) => ({ preview: url, existingUrl: url })));
@@ -242,7 +242,7 @@ export default function WritePost({
           }
         : undefined;
 
-      const body = enableTags && !seatTipMode && initialContent === undefined ? topicText(content, topic) : content.trim();
+      const body = content.trim();
       if (!body) throw new Error("내용을 입력해 주세요.");
       if (onSubmit) await onSubmit(title.trim(), body, imageUrls, seatInfo, tags);
     } catch (e: unknown) {
@@ -282,12 +282,12 @@ export default function WritePost({
             transition={{ type: "spring", damping: 30, stiffness: 300 }}
             className="fixed inset-0 z-50 bg-bg-primary overflow-y-auto flex flex-col"
           >
-            <div className="flex items-center justify-between px-5 py-3" style={{ paddingTop: "max(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)), 12px)" }}>
+            <div className="sticky top-0 z-10 flex items-center justify-between bg-bg-primary px-5 py-3" style={{ paddingTop: "max(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)), 12px)" }}>
               <button onClick={onClose} className="text-text-secondary p-1">
                 <X size={24} />
               </button>
               <h2 className="text-lg font-semibold text-text-primary">
-                {seatTipMode ? (teamName ? `${teamName} 글쓰기` : "글쓰기") : "일반글 작성"}
+                {seatTipMode ? (teamName ? `${teamName} 글쓰기` : "글쓰기") : (daily || enableTags) ? (daily ? "비야구 게시판" : "야구 게시판") : "일반글 작성"}
               </h2>
               <button
                 onClick={handleSubmit}
@@ -298,6 +298,7 @@ export default function WritePost({
               </button>
             </div>
             <div className="px-5 pb-8 space-y-4">
+              {!seatTipMode && (daily || enableTags) && <BoardRule daily={daily} />}
               {/* 좌석팁: 구역/좌석 입력 */}
               {seatTipMode && (
                 <div className="space-y-3">
@@ -355,7 +356,6 @@ export default function WritePost({
               )}
 
               {/* 제목 필드 제거(V3 §6) — 피드가 제목/본문 구분 없는 통합 형식. 본문만 입력. */}
-              {enableTags && !seatTipMode && initialContent === undefined && <TopicPicker value={topic} change={setTopic} disabled={submitting} />}
               <textarea
                 placeholder={seatTipMode ? "좌석 팁을 작성해주세요 (시야, 그늘, 통로/벽, 음식 접근성 등)" : "내용을 입력하세요"}
                 value={content}

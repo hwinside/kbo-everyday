@@ -11,12 +11,12 @@ import { useAuth } from "@/lib/supabase/AuthContext";
 import { getTeamBorderColor } from "@/lib/utils/team-border-color";
 
 const COMMUNITY_TABS = [
-  { key: "all-posts", label: "전체글", href: "/community/all-posts", icon: FileText },
+  { key: "all-posts", label: "야구 게시판", href: "/community/all-posts", icon: FileText },
   { key: "teams", label: "팀", href: "/community/teams", icon: Users },
   { key: "players", label: "선수", href: "/community/players", icon: User },
   { key: "tickets", label: "티켓", href: "/community/tickets", icon: Ticket },
   { key: "stadiums", label: "구장", href: "/community/stadiums", icon: MapPin },
-  { key: "free", label: "자유", href: "/community/free", icon: MessageSquare },
+  { key: "free", label: "비야구 게시판", href: "/community/free", icon: MessageSquare },
 ] as const;
 
 export default function CommunityLayout({
@@ -99,10 +99,10 @@ export default function CommunityLayout({
     : { key: "teams", label: "팀", href: "/community/teams", icon: Users };
   const displayTabs = [
     myTeamTab,
-    { key: "all-posts", label: "전체글", href: "/community/all-posts", icon: FileText },
+    { key: "all-posts", label: "야구 게시판", href: "/community/all-posts", icon: FileText },
+    { key: "free", label: "비야구 게시판", href: "/community/free", icon: MessageSquare },
     { key: "tickets", label: "티켓", href: "/community/tickets", icon: Ticket },
     { key: "stadiums", label: "구장", href: "/community/stadiums", icon: MapPin },
-    { key: "free", label: "자유", href: "/community/free", icon: MessageSquare },
   ];
 
   // Only show tabs on top-level community pages, not deep nested (e.g. post detail)
@@ -162,7 +162,7 @@ export default function CommunityLayout({
                 <Link prefetch={false}
                   key={tab.key}
                   href={tab.href}
-                  className={`relative flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
+                  className={`relative flex items-center gap-1 px-2 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
                     isActive ? "text-text-primary" : "text-text-tertiary"
                   }`}
                 >

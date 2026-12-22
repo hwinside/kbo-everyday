@@ -21,7 +21,7 @@ let player = read("src/hooks/usePlayerCommunity.ts");
 
 if (process.env.POST_HEADER_MUTATE_AVATAR_WIRING === "1") {
   unified = unified.replace(/, avatar_url/g, "").replace(/avatar_url: prof\?\.avatar_url[^\n]*\n/g, "");
-  free = free.replace("avatarUrl: p.avatar_url ?? null", "avatarUrl: null");
+  free = free.replace("<PhotoFeed posts={posts}", "<PhotoFeed posts={[]}");
   player = player.replace(/, avatar_url/g, "").replace(/avatarUrl: prof\?\.avatar_url \?\? null/g, "avatarUrl: null").replace(/avatar_url: prof\?\.avatar_url \?\? undefined[^\n]*\n/g, "");
 }
 
@@ -76,7 +76,7 @@ check(
 );
 check("게시글 프로필 조회 avatar_url", /profiles\(nickname, team_id, grade, points, avatar_url\)/.test(read("src/lib/supabase/usePosts.ts")));
 check("통합 피드 avatar select+map", /profiles\(nickname, team_id, grade, points, avatar_url\)/.test(unified) && /avatar_url: prof\?\.avatar_url/.test(unified));
-check("자유게시판 avatar map", /avatarUrl: p\.avatar_url \?\? null/.test(free));
+check("자유게시판 avatar map", free.includes('useUnifiedFeed({ kind: "daily"') && free.includes('<PhotoFeed posts={posts}') && unified.includes('avatar_url: prof?.avatar_url'));
 check("선수 일반·사진 avatar select+map", (player.match(/profiles\(nickname, team_id, grade, avatar_url\)/g) ?? []).length === 2 && /avatarUrl: prof\?\.avatar_url \?\? null/.test(player) && /avatar_url: prof\?\.avatar_url \?\? undefined/.test(player));
 check("browser mutation self-guard가 package script에 결속", /post-detail-header-nowrap-browser-gate\.sh/.test(read("package.json")));
 check("browserless 환경은 mutation 루프 생략", /chromium 없음 — mutation self-guard 생략/.test(read("scripts/qa/post-detail-header-nowrap-browser-gate.sh")));

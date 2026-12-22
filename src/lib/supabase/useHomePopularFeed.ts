@@ -83,9 +83,9 @@ export function homeLatestRpcArgs(
  * `loadMore()` 마다 `stepSize` 개씩 이어 붙인다(5 → 20 → 35 …). 창 안 글이 소진되면 hasMore=false.
  * 뒤로가기 복원·좋아요 상태는 홈 섹션이 쓰지 않으므로 useUnifiedFeed 대신 얇게 분리했다.
  */
-export function useHomePopularFeed(board: HomePopularBoard, initialSize: number, stepSize: number, mode: HomeCommunityFeedMode = "popular") {
+export function useHomePopularFeed(board: HomePopularBoard, initialSize: number, stepSize: number, mode: HomeCommunityFeedMode = "popular", baseballOnly = false) {
   const { blockedIds } = useBlockedIds();
-  return useHomePopularFeedCore(board, initialSize, stepSize, blockedIds, { mode });
+  return useHomePopularFeedCore(board, initialSize, stepSize, blockedIds, { mode, baseballOnly });
 }
 
 /**
@@ -105,17 +105,17 @@ export function useHomePopularFeedCore(
   initialSize: number,
   stepSize: number,
   blockedIds: ReadonlySet<string>,
-  options: { timeoutMs?: number; mode?: HomeCommunityFeedMode } = {},
+  options: { timeoutMs?: number; mode?: HomeCommunityFeedMode; baseballOnly?: boolean } = {},
 ) {
   const timeoutMs = options.timeoutMs ?? POPULAR_FETCH_TIMEOUT_MS;
   const mode = options.mode ?? "popular";
-  const enabled = mode === "popular" || board.kind === "team";
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
 
-  const key = `${mode}:${board.kind === "team" ? `team:${board.teamId}` : "all"}`;
+  const baseballOnly = options.baseballOnly ?? false;
+  const key = `${baseballOnly ? "baseball" : "mixed"}:${mode}:${board.kind === "team" ? `team:${board.teamId}` : "all"}`;
   // 차단 목록은 Set 참조가 매 refresh 바뀌므로 내용 서명으로 안정화 — 내용이 바뀔 때만 첫 페이지를 다시 읽는다.
   const blockedSig = useMemo(() => Array.from(blockedIds).sort().join(","), [blockedIds]);
   const blockedRef = useRef(blockedIds);
@@ -151,15 +151,21 @@ export function useHomePopularFeedCore(
         }, timeoutMs);
       });
       try {
-        // query-guard: bounded -- RPC 내부 limit(want+1, 상한 100). 최신글 복합커서 / 인기글 24시간 창.
-        const query = mode === "latest"
-          ? supabase.rpc("home_team_latest_posts", homeLatestRpcArgs(board, want, Array.from(blockedRef.current), latestCursorRef.current))
-          : supabase.rpc("home_popular_posts", homePopularRpcArgs(board, windowStartRef.current, want, Array.from(blockedRef.current), exclude));
+        // Keep the mixed RPCs intact for old clients. Filter in SQL before the 5/15 + peek limit.
+        const query = baseballOnly
+          // query-guard: bounded -- 야구 전용 두 RPC 모두 필터 후 want+1건, SQL 상한 100.
+          ? mode === "latest"
+            ? supabase.rpc("home_baseball_latest_posts", homeLatestRpcArgs(board, want, Array.from(blockedRef.current), latestCursorRef.current))
+            : supabase.rpc("home_baseball_popular_posts", homePopularRpcArgs(board, windowStartRef.current, want, Array.from(blockedRef.current), exclude))
+          // query-guard: bounded -- 기본 최신·인기 RPC 모두 want+1건, SQL 상한 100.
+          : mode === "latest"
+            ? supabase.rpc("home_board_latest_posts", homeLatestRpcArgs(board, want, Array.from(blockedRef.current), latestCursorRef.current))
+            : supabase.rpc("home_popular_posts", homePopularRpcArgs(board, windowStartRef.current, want, Array.from(blockedRef.current), exclude));
         const { data, error } = await Promise.race([
           query
             // popularity 는 홈 인기글만 쓰는 생성 컬럼 — 공통 FEED_SELECT 에 넣으면 마이그레이션 전 preview 에서
             // 커뮤니티 피드 전체가 400 으로 죽는다. 이 훅에서만 추가 select 한다.
-            .select(`${FEED_SELECT}, popularity`)
+            .select(`${FEED_SELECT}, popularity, is_daily`)
             .abortSignal(controller.signal),
           timeoutRace,
         ]);
@@ -188,13 +194,6 @@ export function useHomePopularFeedCore(
     setLoading(true);
     latestCursorRef.current = null;
     windowStartRef.current = popularWindowStart();
-    if (!enabled) {
-      setPosts([]);
-      setHasMore(false);
-      setLoading(false);
-      setLoadedIdentity(identity);
-      return;
-    }
     let page: PopularPage;
     try {
       page = await fetchPage(initialSize, []);
@@ -212,7 +211,7 @@ export function useHomePopularFeedCore(
     setHasMore(page.hasMore);
     setLoading(false);
     setLoadedIdentity(identity);
-  }, [fetchPage, initialSize, abortInflight, enabled, identity]);
+  }, [fetchPage, initialSize, abortInflight, identity]);
 
   // blockedSig: 차단 목록 내용이 바뀌면(로그인 직후 늦게 도착 포함) 서버 필터가 바뀌므로 첫 페이지를 다시 읽는다.
   useEffect(() => {
@@ -226,7 +225,7 @@ export function useHomePopularFeedCore(
   }, [loadFirst, blockedSig, abortInflight]);
 
   const loadMore = useCallback(async () => {
-    if (fetchingRef.current || !hasMore || loading || !enabled || loadedIdentity !== identity) return;
+    if (fetchingRef.current || !hasMore || loading || loadedIdentity !== identity) return;
     const gen = genRef.current;
     fetchingRef.current = true;
     setLoadingMore(true);
@@ -246,11 +245,11 @@ export function useHomePopularFeedCore(
         setLoadingMore(false);
       }
     }
-  }, [hasMore, loading, posts, fetchPage, stepSize, enabled, loadedIdentity, identity]);
+  }, [hasMore, loading, posts, fetchPage, stepSize, loadedIdentity, identity]);
 
   return {
-    posts: enabled && loadedIdentity === identity ? posts : [],
-    loading: enabled && (loading || loadedIdentity !== identity),
+    posts: loadedIdentity === identity ? posts : [],
+    loading: (loading || loadedIdentity !== identity),
     loadingMore,
     hasMore,
     loadMore,

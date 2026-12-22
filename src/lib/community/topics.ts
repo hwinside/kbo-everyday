@@ -1,20 +1,14 @@
-export type Topic = "baseball" | "daily";
-export type Filter = Topic | "all";
 export function blockState(user: string | undefined, loadedFor: string | undefined, ids: ReadonlySet<string>, author: string) {
   if (!user) return "visible";
   if (user !== loadedFor) return "waiting";
   return ids.has(author) ? "hidden" : "visible";
 }
-const marker = /^(?:#자유이야기(?:\s+|$))+/u;
 
-// Visible, editable label compatible with existing search, post detail and older clients.
-export function topicText(text: string, topic: Topic) {
-  const body = text.trim().replace(marker, "");
-  return topic === "daily" ? `#자유이야기 ${body}`.trim() : body;
-}
-export function inTopic(text: string | null, filter: Filter) {
-  return filter === "all" || marker.test(text?.trimStart() ?? "") === (filter === "daily");
-}
-export function preference(value: string | null): Filter {
-  return value === "daily" || value === "baseball" ? value : "all";
+// PostgREST may throw a plain object. Never expose raw DB errors or constraint details.
+export function commentFailure(error: unknown, fallback = "댓글 저장에 실패했어요"): string {
+  if (error && typeof error === "object" && "code" in error && "message" in error &&
+      (error.code === "PT422" || error.code === "PT429") && typeof error.message === "string") {
+    return error.message.trim() || fallback;
+  }
+  return fallback;
 }

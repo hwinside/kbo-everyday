@@ -7,7 +7,7 @@ import { Pencil } from "lucide-react";
 import PlayerAvatar from "@/components/ui/PlayerAvatar";
 import WritePost from "@/components/community/WritePost";
 import WritePhotoPost from "@/components/community/WritePhotoPost";
-import LoginSheet from "@/components/auth/LoginSheet";
+import CommunityWriteFlow from "@/components/community/CommunityWriteFlow";
 import PlayerPickerSheet from "@/components/community/PlayerPickerSheet";
 import PlayerPostContent from "@/components/community/PlayerPostContent";
 import { useAuth } from "@/lib/supabase/AuthContext";
@@ -74,20 +74,25 @@ export default function CommunityPlayersPage() {
   const [writePhotoOpen, setWritePhotoOpen] = useState(false);
   const [writePlayerTarget, setWritePlayerTarget] = useState<string | null>(null);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
-  const [showLogin, setShowLogin] = useState(false);
-
-  const handleWrite = () => {
-    if (!user) { setShowLogin(true); return; }
-    // 선수가 이미 선택(필터)된 상태면 바로 글쓰기
-    if (selectedPlayer) {
-      setWritePlayerTarget(selectedPlayer);
-      if (contentTab === "photo") setWritePhotoOpen(true);
-      else setWriteOpen(true);
-    } else {
-      // 최애선수 유무 관계없이 선수 선택 시트 열기 (최애선수 상단 + 전체 검색)
-      setPlayerPickerOpen(true);
-    }
+  const [entry, setEntry] = useState<"login" | "entry" | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState(false);
+  const handleWrite = () => setEntry(user ? "entry" : "login");
+  const startPlayerPost = (playerId: string, photo: boolean) => {
+    setWritePlayerTarget(playerId);
+    setPlayerPickerOpen(false);
+    if (photo) setWritePhotoOpen(true);
+    else setWriteOpen(true);
   };
+  const writeFlow = (
+    <CommunityWriteFlow mode={entry} initialDaily={false} onClose={() => setEntry(null)}
+      onBaseballCompose={kind => {
+        if (selectedPlayer) startPlayerPost(selectedPlayer, kind === "photo");
+        else {
+          setPendingPhoto(kind === "photo");
+          setPlayerPickerOpen(true);
+        }
+      }} />
+  );
 
   const getPlayerTeamColor = (playerId: string) => {
     const fav = favPlayers.find((p) => p.playerId === playerId);
@@ -147,12 +152,7 @@ export default function CommunityPlayersPage() {
           onClose={() => setPlayerPickerOpen(false)}
           players={favPlayers}
           userTeamId={userTeamId}
-          onSelect={(playerId) => {
-            setWritePlayerTarget(playerId);
-            setPlayerPickerOpen(false);
-            if (contentTab === "photo") setWritePhotoOpen(true);
-            else setWriteOpen(true);
-          }}
+          onSelect={playerId => startPlayerPost(playerId, pendingPhoto)}
         />
 
         <WritePost
@@ -211,7 +211,7 @@ export default function CommunityPlayersPage() {
           }}
         />
 
-        {showLogin && <LoginSheet isOpen={showLogin} onClose={() => setShowLogin(false)} />}
+        {writeFlow}
       </div>
     );
   }
@@ -308,12 +308,7 @@ export default function CommunityPlayersPage() {
         onClose={() => setPlayerPickerOpen(false)}
         players={favPlayers}
         userTeamId={userTeamId}
-        onSelect={(playerId) => {
-          setWritePlayerTarget(playerId);
-          setPlayerPickerOpen(false);
-          if (contentTab === "photo") setWritePhotoOpen(true);
-          else setWriteOpen(true);
-        }}
+        onSelect={playerId => startPlayerPost(playerId, pendingPhoto)}
       />
 
       <button
@@ -332,9 +327,12 @@ export default function CommunityPlayersPage() {
           const label = team ? `${team.shortName} ${r!.name} 선수` : (favPlayerNames[writePlayerTarget] || writePlayerTarget) + " 선수";
           return label + " 게시판";
         })() : "선수 게시판"}
-        onSubmit={async (title, content, imageUrls) => {
+        enableTags
+        defaultTeamSlugs={defaultTeamSlugsFor(writePlayerTarget)}
+        defaultPlayerTag={defaultPlayerTagFor(writePlayerTarget)}
+        onSubmit={async (title, content, imageUrls, _seatInfo, tags) => {
           const targetId = writePlayerTarget || favPlayerIds[0];
-          await createPost({ boardType: "player", boardId: targetId, title, content, imageUrls, contentType: "general", ...playerTagsForBoard(targetId) });
+          await createPost({ boardType: "player", boardId: targetId, title, content, imageUrls, contentType: "general", teamTags: tags?.teamTags, playerTags: tags?.playerTags?.length ? tags.playerTags : playerTagsForBoard(targetId).playerTags });
           setWriteOpen(false);
           setWritePlayerTarget(null);
           // 비최애 선수면 해당 선수 게시판으로 이동 (P0: 작성 직후 내 글 확인 보장)
@@ -381,7 +379,7 @@ export default function CommunityPlayersPage() {
         }}
       />
 
-      {showLogin && <LoginSheet isOpen={showLogin} onClose={() => setShowLogin(false)} />}
+      {writeFlow}
     </div>
   );
 }

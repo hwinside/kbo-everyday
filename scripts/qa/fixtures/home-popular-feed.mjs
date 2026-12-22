@@ -42,7 +42,7 @@ export async function installHomePopularFixture(page, { empty = false } = {}) {
       .slice(0, args.p_limit);
     await route.fulfill({ status: 200, json: rows });
   });
-  await page.route("**/rest/v1/rpc/home_team_latest_posts**", async (route) => {
+  await page.route("**/rest/v1/rpc/home_board_latest_posts**", async (route) => {
     const args = route.request().postDataJSON() ?? {};
     state.latestRequests.push(args);
     if (state.failLatest) {
@@ -51,7 +51,7 @@ export async function installHomePopularFixture(page, { empty = false } = {}) {
     }
     const before = args.p_before_created_at ? Date.parse(args.p_before_created_at) : null;
     const rows = empty ? [] : state.latestRows
-      .filter((p) => JSON.stringify(p.team_tags) === JSON.stringify([args.p_team_slug]))
+      .filter((p) => !args.p_team_slug || p.is_daily || JSON.stringify(p.team_tags) === JSON.stringify([args.p_team_slug]))
       .filter((p) => before === null || Date.parse(p.created_at) < before || (Date.parse(p.created_at) === before && p.id < args.p_before_id))
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
       .slice(0, args.p_limit);

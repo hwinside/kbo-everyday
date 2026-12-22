@@ -500,6 +500,52 @@ async function main() {
     b.click();
   };
 
+  for (const mode of ["latest", "popular"] as const) {
+    pending.length = 0;
+    const key = "community:v1:guest:home";
+    localStorage.setItem(key, "hide");
+    const s = mountSection(0, mode);
+    await waitPending(1, `hide ${mode}`);
+    const mixed = [{...rows(1,3100)[0],board_type:"free",board_id:"daily",team_tags:[],is_daily:true},
+      {...rows(1,3101)[0],board_type:"poll",board_id:"poll",is_daily:true},
+      {...rows(1,3102)[0],content:"#자유이야기",is_daily:false}];
+    check(`hide ${mode} asks filtered RPC`,last().fn===`home_baseball_${mode}_posts`);
+    settle(last(), mixed);
+    await waitFor(()=>!!s.section(), `hide ${mode} render`);
+    const shown=()=>s.container.querySelectorAll('a[href*="3100"],a[href*="3101"],a[href*="3102"]').length;
+    check(`hide ${mode} daily text and poll only`,shown()===1 && !!s.container.querySelector('a[href*="3102"]'));
+    localStorage.removeItem(key);window.dispatchEvent(new Event('community-preference'));
+    await waitPending(1,`reload ${mode} without filter`);
+    check(`restore ${mode} mixed RPC`,last().fn===(mode==='latest'?'home_board_latest_posts':'home_popular_posts'));
+    settle(last(),mixed);
+    await waitFor(()=>shown()===3,`show ${mode} again`);
+    check(`show ${mode} all boards when off`,shown()===3);
+    s.root.unmount();s.container.remove();
+  }
+  for (const mode of ["latest", "popular"] as const) {
+    pending.length = 0;
+    const key = "community:v1:guest:home";
+    localStorage.setItem(key, "hide");
+    const s = mountSection(0, mode);
+    await waitPending(1, `first mixed ${mode}`);
+    const rpc = `home_baseball_${mode}_posts`;
+    check(`${mode} first page filtered before limit`,last().fn===rpc && last().args.p_limit===6);
+    settle(last(),rows(6,5000));
+    await waitFor(()=>s.rowsOf()===5,`five visible ${mode}`);
+    check(`${mode} exactly five eligible`,pending.length===1 && !s.container.querySelector('a[href*="4995"]'));
+    sectionMoreBtn(s);
+    await waitPending(1, `mixed more ${mode}`);
+    check(`${mode} more uses filtered cursor`, last().fn===rpc && last().args.p_limit===16 && (mode==='latest' ? last().args.p_before_id===4996 : last().args.p_exclude.join(',')==='5000,4999,4998,4997,4996'));
+    settle(last(), rows(16,4995));
+    await waitFor(() => s.rowsOf() === 20, `add fifteen ${mode}`);
+    check(`${mode} 5+15 in two queries`, pending.length===2 && !!s.container.querySelector('a[href*="4995"]'));
+    sectionMoreBtn(s);
+    await waitPending(1,`remaining ${mode}`);
+    settle(last(),rows(2,4980));
+    await waitFor(()=>s.rowsOf()===22,`last short page ${mode}`);
+    check(`${mode} exhausted`,!s.moreBtn() && pending.length===3);
+    s.root.unmount();s.container.remove();localStorage.removeItem(key);
+  }
   // D1
   {
     pending.length = 0;
@@ -585,10 +631,10 @@ async function main() {
     pending.length = 0;
     const s = mountSection(0, "latest");
     await waitPending(1, "D5 latest initial");
-    check("D5 latest RPC / team-only / 6-row peek / no time window", last().fn === "home_team_latest_posts" && last().args.p_team_slug === "lg" && isDenyListLg(last().args) && last().args.p_limit === 6 && !Object.hasOwn(last().args, "p_since") && last().args.p_before_id === null);
+    check("D5 latest RPC / team + daily / 6-row peek / no time window", last().fn === "home_board_latest_posts" && last().args.p_team_slug === "lg" && isDenyListLg(last().args) && last().args.p_limit === 6 && !Object.hasOwn(last().args, "p_since") && last().args.p_before_id === null);
     settle(last(), rows(6, 2000));
     await waitFor(() => s.rowsOf() === 5, "D5 first 5");
-    check("D5 latest section title", (s.section()?.textContent ?? "").includes("커뮤니티 최신글(LG)"));
+    check("D5 latest section title", (s.section()?.textContent ?? "").includes("커뮤니티 최신글(LG · 비야구)"));
     sectionMoreBtn(s);
     await waitPending(1, "D5 next page");
     check("D5 cursor is the last displayed row, not peek; more remains 15+1", last().args.p_before_id === 1996 && last().args.p_before_created_at === "2026-09-04T00:00:00Z" && last().args.p_limit === 16);
@@ -609,8 +655,11 @@ async function main() {
   {
     pending.length = 0;
     const s = mountSection(0, "latest", null);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    check("D6 no favorite team: latest makes no RPC and stays hidden", pending.length === 0 && s.section() === null);
+    await waitPending(1, "D6 unscoped latest");
+    check("D6 no favorite team: all public boards", last().fn === "home_board_latest_posts" && last().args.p_team_slug === null);
+    settle(last(), [{...rows(1, 3000)[0], board_type:"free", board_id:"daily",is_daily:true,team_tags:[]}]);
+    await waitFor(() => !!s.section()?.querySelector('a[href^="/community/free/"]'), "D6 free post shown");
+    check("D6 free label",!!s.section()?.querySelector('a[href^="/community/free/"]')?.textContent?.includes("비야구 게시판"));
     s.root.unmount();
     const pref = await import("../../src/lib/store/home-sections-pref");
     const saved = ["shorts", "news", "communityLatest", "favPlayers", "allGames", "liveOtherTeams"];

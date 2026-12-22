@@ -28,7 +28,7 @@ export function getCommunitySourceLabel(boardType: string, boardId: string): Com
   }
 
   if (boardType === "free") {
-    return { text: "자유게시판" };
+    return { text: boardId === "daily" ? "비야구 게시판" : "야구 게시판" };
   }
 
   const team = getTeamById(Number(boardId));

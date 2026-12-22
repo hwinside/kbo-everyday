@@ -96,7 +96,7 @@ check("H7-server-eq-ssot", FIXTURES.every((f) => serverPass(f) === ssotLg(f)), `
 console.log("── H4 훅 배선(소스)");
 const hook = readStripped(HOOK);
 check("H4-rpc", /\.rpc\("home_popular_posts",\s*homePopularRpcArgs\(board,\s*windowStartRef\.current,\s*want,\s*Array\.from\(blockedRef\.current\),\s*exclude\)\)/.test(hook), "home_popular_posts RPC 를 homePopularRpcArgs 인자로 호출하지 않는다");
-check("H4-select-popularity", /\.select\(`\$\{FEED_SELECT\}, popularity`\)/.test(hook), "RPC 결과 select 가 FEED_SELECT + popularity 가 아니다");
+check("H4-select-popularity", /\.select\(`\$\{FEED_SELECT\}, popularity, is_daily`\)/.test(hook), "RPC 결과 select 가 FEED_SELECT + popularity + is_daily 가 아니다");
 check("H4-abort-signal", /\.abortSignal\(controller\.signal\)/.test(hook), "요청에 AbortSignal 이 실리지 않는다");
 check("H4-timeout", /Promise\.race\(\[/.test(hook) && /\.abortSignal\(controller\.signal\),\s*timeoutRace,/.test(hook) && /controller\.abort\(\)/.test(hook) && /clearTimeout\(timerId/.test(hook), "요청 전체(auth 지연 포함)에 독립 timeout Promise.race 가 없다 — Supabase 2.98.0 getSession 대기 시 잠금 미해제");
 check("H4-inflight-abort", /const abortInflight = useCallback\(\(\) => \{\s*for \(const c of inflightRef\.current\) c\.abort\(\);/.test(hook), "진행 중 요청 abort 헬퍼가 없다");
