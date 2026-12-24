@@ -12,7 +12,7 @@ function mask(text: string): string {
   return text.replace(/(?:\p{N}+(?:[.,:]\p{N}+)*|\.\p{N}+)(?:차전|회\s*[초말]|점|번|개|타수|안타|이닝|승|패|할|푼|리|년차|년도?|시즌|%)?/gu, MASK);
 }
 
-export function playerEventScope(question: string) {
+export function playerEventScope(question: string, playerName: string) {
   const awards = question.match(AWARD) ?? [];
   const games = question.match(GAME) ?? [];
   const game = games[0];
@@ -20,9 +20,22 @@ export function playerEventScope(question: string) {
   if (!topic || awards.length || games.length > 1 || /별명|별칭|닉네임|몇 개|몇 승|타율|평균자책|홈런 수|순위|등번호/u.test(question)) return null;
   const requested = question.match(YEAR) ?? [];
   if (requested.length > 1 || /언제|몇\s*(?:년|시즌)|어느\s*(?:해|시즌)|연도/u.test(question)) return null;
-  const focus = (text: string) => game ? text.match(GAME)?.includes(game) === true : text.includes(topic);
+  // A game mentioned in an account of an opponent jinx is not a game jinx.
+  // Require the qualifier to name the jinx, not merely occur in the same row.
+  const compact = (s: string) => s.toLowerCase().replace(/\s+/gu, "");
+  const jinx = question.includes("징크스");
+  const before = compact(question).split("징크스")[0];
+  const name = compact(playerName);
+  const qualifier = before.includes(name)
+    ? before.replace(name, "").replace(/^(?:선수)?(?:에게|한테|은|는|이|가|의)?/u, "") : before;
+  const target = `${qualifier.replace(/^2년차$/u, "소포모어")}징크스`;
+  const focus = (text: string) => {
+    if (jinx) return compact(text).includes(target);
+    return game ? text.match(GAME)?.includes(game) === true : text.includes(topic);
+  };
   const transform = (raw: string) => {
     // Both halves of a contrast matter, even when only the lead names the event.
+    if (jinx && raw.includes("징크스") && !focus(raw)) return "";
     const gamesInText = raw.match(GAME);
     if (game && gamesInText && (gamesInText.length !== 1 || !focus(raw) || uncertain.test(raw))) return "";
     if (raw.includes(MASK)) return raw;
@@ -39,9 +52,17 @@ export function playerEventScope(question: string) {
   const sentence = Object.assign(transform, { focus });
   const project = Object.assign((row: RagEvidence) => projectPlayerDescriptiveRow(row, false, sentence),
     { prioritizes: focus });
-  function unsafeAnswer(answer: string) {
-    if (answer.includes(MASK)) return true;
+  function unsafeAnswer(answer: string, rows: RagEvidence[]) {
+    if (/수치(?:는|가|를|의|값은?)?비공개|비공개(?:된)?수치/u.test(compact(answer))) return true;
+    if (jinx) {
+      // A nearby game is not itself the name of the jinx.
+      const namedGames = (s: string) => [...compact(s).matchAll(GAME)]
+        .filter(m => /^징크스/u.test(m.input.slice(m.index + m[0].length)))
+        .map(m => m[0]);
+      const supported = new Set(rows.flatMap(row => namedGames(row.content)));
+      if (namedGames(answer).some(g => !supported.has(g))) return true;
+    }
     return AWARD.test(answer) || answer.includes("수상");
   }
-  return { project, unsafeAnswer };
+  return { project, unsafeAnswer, focus };
 }

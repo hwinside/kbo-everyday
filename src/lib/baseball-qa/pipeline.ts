@@ -5257,7 +5257,7 @@ async function answerPlayerDescriptiveQuestion(
   rosterNumber?: string | null,
 ): Promise<QaResult | null> {
   const originProject = nicknameOriginProjector(question);
-  const event = originProject ? null : playerEventScope(question);
+  const event = originProject ? null : playerEventScope(question, candidate.name);
   const project = originProject ?? event?.project ?? projectPlayerDescriptiveRow;
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
@@ -5321,6 +5321,8 @@ async function answerPlayerDescriptiveQuestion(
   //   roster 블록 + 직전 턴 + 숫자 근거없음 프롬프트 계약을 갖는다. 어떤 질문(정정·
   //   복합·서술 포함)이든 LLM 이 블록 데이터 안에서 답하고, 모르는 건 모른다고 말하는
   //   것이 unsure 상용구보다 낫다("잘못을 지적하니 모르겠다고 나오는 건 더 문제").
+  // Check the final, sanitized window, even if the search adapter skipped projection.
+  if (event) evidence = evidence.filter(row => event.focus(row.content));
   if (!evidence.length && (originProject || event)) {
     return settleThroughDurableBoundary({ source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
       { userId, question, questionNorm, remaining, deps });
@@ -5369,7 +5371,7 @@ async function answerPlayerDescriptiveQuestion(
   }
 
   const parsed = validateRagResponse(llm.text, { rosterNumber: rosterAnswer ? rosterNumber : null });
-  const validated: ValidatedRagAnswer = parsed.kind === "grounded" && event?.unsafeAnswer(parsed.answer)
+  const validated: ValidatedRagAnswer = parsed.kind === "grounded" && event?.unsafeAnswer(parsed.answer, evidence)
     ? { kind: "insufficient", reason: "model_insufficient" } : screenPlayerPrivacy(parsed);
   const observation = ragObservation("player", question, validated);
   if (rosterAnswer && validated.kind === "insufficient") {

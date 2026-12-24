@@ -319,10 +319,24 @@ async function run(): Promise<void> {
     const result = await answerQuestion("u1", "문보경 왜 불곰이야", deps);
     assert.deepEqual([calls, result.source], [0, "unsure"]);
   }
+  for (const [question, content] of [
+    ["문보경 2년차 징크스 있었어?", "프로 데뷔 이후 주전으로 뛰면서 좋은 활약을 보여 주었다."],
+    ["문보경 개막전 징크스", "kt 상대로 약했다. kt와의 개막전에 등판했으나 7실점을 기록하면서 징크스를 이어갔다."],
+    ["문보경 올스타전 징크스", "올스타전에 출전했다. 한화전 징크스가 이어져 부진했다."],
+    ["문보경 홀수해 징크스", "짝수 해 징크스가 있어 좋은 성적을 내지 못했다."],
+    ["문보경 준플레이오프 활약", "플레이오프에 선발로 나와 결승 적시타를 기록했다."],
+  ]) {
+    let calls = 0;
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async () => { calls++; throw Error("unrelated evidence"); },
+      callLlm: async () => { calls++; throw Error("generic fallback"); } });
+    const result = await answerQuestion("u1", question, deps);
+    assert.deepEqual([calls, result.source], [0, "unsure"], question);
+  }
   // Numeric sentences on either side of a contrast must survive together.
   for (const [question, content, clue] of [
     ["문보경 홀수해 징크스", "2021년부터 홀수해 징크스가 있다. 홀수해에는 OPS .850으로 좋은 성적을 올렸다. 그러나 짝수해에는 2승에도 못 미쳤다. 2022년 이혼 의혹이 있었다.", /홀수해에는.*좋은 성적.*짝수해에는.*못 미쳤다/],
-    ["문보경 개막전 징크스", "2016년 개막전에 평균자책점 9.00을 기록하며 징크스가 이어졌다. 그러나 2022년에 6이닝을 던지며 극복했다.", /개막전.*극복했다/],
+    ["문보경 개막전 징크스", "2016년에도 개막전 징크스가 이어져 평균자책점 9.00을 기록했다. 그러나 2022년에 6이닝을 던지며 극복했다.", /개막전.*극복했다/],
     ["문보경 준플레이오프 활약", "다른 경기에서는 2개의 실책을 했다. ".repeat(50) + "10월 준플레이오프 1차전에서 적시타를 쳤다.", /^[^。.!?]*준플레이오프.*적시타/],
   ] as const) {
     let seen = "";
@@ -347,6 +361,9 @@ async function run(): Promise<void> {
     assert.doesNotMatch((await answerQuestion("u1", question, deps)).answer, /20\d\d년/, question);
   }
   for (const [question, content, clue, reply, expected] of [
+    ["문보경 징크스", "올스타전 이후 한화전 징크스가 있다는 이야기가 팬들 사이에 돌았다.", /한화전/, "올스타전 징크스가 있었습니다.", "unsure"],
+    ["문보경 2년차 징크스 있었어?", "시즌 후반에 소포모어 징크스에 다소 늦게 걸리며 부진했다.", /소포모어/, "소포모어 징크스에 다소 늦게 걸렸습니다.", "rag"],
+    ["문보경 징크스", "팬들 사이에 날씨 징크스가 있다는 이야기가 오래전부터 돌았다.", /날씨/, "날씨 징크스가 있지만 수치는 비공개입니다.", "unsure"],
     ["문보경 2022년 플레이오프 활약 알려줘", "2022년 플레이오프 3차전 7회 말에 터뜨린 역전 2점 홈런", /역전.*홈런/, "플레이오프에서 역전 홈런을 쳤습니다.", "rag"],
     ["문보경 2022년 플레이오프 활약 알려줘", "2022년 플레이오프에서 2점 홈런을 터뜨렸다.", /홈런/, "플레이오프에서 2점 홈런을 쳤습니다.", "unsure"],
     ["문보경 짝수 해 징크스가 뭐야?", "2024년과 2026년 부진으로 짝수 해 징크스라는 말이 나왔다.", /짝수 해/, "짝수 해에 부진했다는 팬들의 표현입니다.", "rag"],
@@ -378,7 +395,9 @@ async function run(): Promise<void> {
       callLlm: async () => { generic++; throw new Error("unexpected generic fallback"); },
     });
     const result = await answerQuestion("u1", question, deps);
-    assert.deepEqual([searches, generic, result.source, logs.length], [1, 0, "rag", 1], question);
+    // The supplied profile has no evidence for these events.
+    const expected = /징크스|플레이오프/u.test(question) ? "unsure" : "rag";
+    assert.deepEqual([searches, generic, result.source, logs.length], [1, 0, expected, 1], question);
   }
   for (const question of ["문보경 실책 수", "문보경 홈런 몇 개", "문보경 타율", "문보경과 구자욱 비교", "양현종", "문보경 햄스트링 다 나았어?", "문보경 재계약 할것같아?", "문보경 재계약 가능성 알려줘", "문보경 햄스트링 상태 알려줘"]) {
     let searches = 0;
