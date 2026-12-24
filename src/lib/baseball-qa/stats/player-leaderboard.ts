@@ -20,6 +20,7 @@ const metrics = {
   승: "wins",
   평자책: "era",
   평균자책점: "era",
+  평균자책: "era",
   방어율: "era",
   era: "era",
 } as const;
@@ -29,10 +30,10 @@ type Fetch = (table: "pitcher" | "batter") => Promise<ServedBatterSnapshot>;
 
 type Metric = keyof typeof metrics;
 function parseSlots(text: string, teams: readonly Team[], player?: Player | null) {
-  let rest = text.replace(
-    /(?:좀)?(?:알려주(?:세요|라)|알려줘|보여줘|누구(?:인가요|예요|야|지|임|죠)?|어떻게(?:돼요|돼|되나요)|이름(?:이|은)?뭐(?:야|예요)|인가요|이야|야|좀)$/u,
-    "",
-  );
+  let rest = text;
+  let superlative = false,
+    direction: string | undefined;
+  let count: number | undefined;
   let allowParticle = false;
   let club: string | undefined, role: string | undefined, label: Metric | undefined;
   let rank: string | undefined,
@@ -57,14 +58,22 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
     .sort((a, b) => b.name.length - a.name.length);
   // Consume one typed slot at a time. Never drop unknown conditions or a second operand.
   while (rest) {
-    const time = /^(현재|지금|올해|이번시즌|올시즌|2026년?(?:시즌)?)/.exec(rest);
+    const time = /^((?:현재|지금|올해|이번시즌|올시즌)(?:시점)?|현시점|2026년?(?:시즌)?)/.exec(rest);
     const scope = /^(?:kbo(?:리그)?|리그전체|전체리그|리그)(?:에서|내)?/.exec(rest);
     const team = aliases.find((a) => rest.startsWith(a.name));
     const subject = /^(타자|투수|선수|개인)(?:들)?(?:중에서|중에|중)?/.exec(rest);
     const metric = (Object.keys(metrics) as Metric[]).find((m) => rest.startsWith(m));
-    const range = /^1위부터([1-9]\d?)위까지/.exec(rest);
+    const range = /^1위(?:부터([1-9]\d?)위까지|[~∼〜]([1-9]\d?)위(?:까지)?)/.exec(rest);
+    const size = /^([1-9]\d?)명/.exec(rest);
+    const degree = /^(?:제일|가장|젤)/.exec(rest);
+    const comparison = /^(?:많이(?:친|한|기록한|잡은)|많은|높은|낮은)/.exec(rest);
     const order =
-      /^(순위|랭킹|(?:상위|탑|톱|top)([1-9]\d?)명?|([1-9]\d?)(?:위|등)|몇(?:위|등)|왕|선두|넘버원|(?:제일|가장|젤)(?:많이(?:친|한|기록한|잡은)|많은|높은|낮은))/.exec(
+      /^(순위|랭킹|(?:상위|탑|톱|top)([1-9]\d?)명?|([1-9]\d?)(?:위|등)|몇(?:위|등)|왕|선두|넘버원|일등|최다)/.exec(
+        rest,
+      );
+    // These tokens never supply a metric, condition or rank. Unknown modifiers still stop parsing.
+    const filler =
+      /^(?:알려주세요|알려줘요?|알려주라|보여주세요|보여줘요?|궁금해요?|누군지|누구(?:였어|인가요|예요|야|지|임|죠)?|어떻게(?:돼요|돼|되나요)|이름|사람|뭐(?:야|예요)|인지|인가요|이야|좀|야)/.exec(
         rest,
       );
     if (time && !season) {
@@ -85,9 +94,18 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
     } else if (metric && !label) {
       label = metric;
       rest = rest.slice(metric.length);
+    } else if (degree && !superlative) {
+      superlative = true;
+      rest = rest.slice(degree[0].length);
+    } else if (comparison && !direction) {
+      direction = comparison[0];
+      rest = rest.slice(direction.length);
+    } else if (size && !count) {
+      count = Number(size[1]);
+      rest = rest.slice(size[0].length);
     } else if (range && !rank) {
       rank = "top";
-      n = Number(range[1]);
+      n = Number(range[1] ?? range[2]);
       rest = rest.slice(range[0].length);
     } else if (order) {
       const [, word, top, ordinal] = order;
@@ -100,6 +118,10 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
         n = Number(top ?? ordinal ?? 1);
       }
       rest = rest.slice(word.length);
+    } else if (filler) {
+      rest = rest.slice(filler[0].length);
+    } else if (rank && /^인(?:선수|사람|타자|투수)/.test(rest)) {
+      rest = rest.slice(1);
     } else if (allowParticle && /^[의이가은는을를]/u.test(rest)) {
       // Only consume a particle after trying every slot (가장, 이글스, etc.).
       rest = rest.slice(1);
@@ -108,15 +130,36 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
     } else return null;
     allowParticle = true;
   }
-  if (named !== !!player || (club && (named || league)) || (!generic && !rank)) return null;
-  if (named ? rank && !rank.startsWith("몇") : rank?.startsWith("몇")) return null;
+  if (superlative !== !!direction) return null;
+  if (direction) {
+    if (rank || !label) return null;
+    const key = metrics[label];
+    if (
+      direction === "낮은"
+        ? key !== "era"
+        : direction === "높은"
+          ? key !== "avg"
+          : ["avg", "era"].includes(key)
+    )
+      return null;
+    if (direction.endsWith("친") && key !== "hr" && key !== "hits") return null;
+    if (direction.endsWith("잡은") && label !== "탈삼진") return null;
+    rank = "leader";
+    n = 1;
+  }
   if (rank === "왕" && !["홈런", "도루", "타점", "안타", "다승", "세이브", "탈삼진"].includes(label ?? ""))
     return null;
-  if (rank?.endsWith("낮은") && (!label || metrics[label] !== "era")) return null;
-  if (rank?.endsWith("높은") && label !== "타율") return null;
-  if (rank?.includes("많") && label && ["era", "avg"].includes(metrics[label])) return null;
-  if (rank?.endsWith("친") && !["홈런", "안타"].includes(label ?? "")) return null;
-  if (rank?.endsWith("잡은") && label !== "탈삼진") return null;
+  if (rank === "최다" && (!label || ["era", "avg"].includes(metrics[label]))) return null;
+  if (count) {
+    if (rank && !["왕", "최다", "leader"].includes(rank)) return null;
+    rank = "top";
+    n = count;
+  } else if (rank === "왕" && generic) {
+    rank = "top";
+    n = 5;
+  }
+  if (named !== !!player || (club && (named || league)) || (!generic && !rank)) return null;
+  if (named ? rank && !rank.startsWith("몇") : rank?.startsWith("몇")) return null;
   return {
     club,
     role,
@@ -155,6 +198,7 @@ export async function individualRank(
   const { club, role, label, top, nth, n } = slots;
   const clarify = (answer: string) => ({ source: "unsure" as const, answer });
   if (!label) return role ? clarify("어떤 지표의 개인 순위를 볼까요? 예: 홈런, 타율, 탈삼진.") : null;
+  if ((label === "승" || label === "승리") && role !== "투수" && role !== "선수") return null;
   const key = metrics[label];
   const hitter = role === "타자";
   const pitcher = role === "투수";
