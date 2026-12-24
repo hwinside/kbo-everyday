@@ -32,7 +32,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareTier2Chunks } from "../src/lib/baseball-qa/rag/ingest";
-import { stagePlayer, stage, LocalIndex, profile } from "../scripts/baseball-qa/rag/namu-refresh";
+import {
+  collectPlayerPages,
+  stagePlayer,
+  stage,
+  LocalIndex,
+  profile,
+} from "../scripts/baseball-qa/rag/namu-refresh";
 
 const root = "https://namu.wiki/w/구자욱";
 const now = "2026-12-24T01:00:00Z";
@@ -217,14 +223,14 @@ test("compare cleaned ledger text without relaxing 70% retention", async () => {
   await assert.rejects(stage(prior, [fresh(909)], noCall), /shrink/);
   await stage(prior, [fresh(910)], async () => Array(768).fill(1));
 });
-test("verified player adds a child, checks without re-embedding and restores the old set", async () => {
-  const player = { entityId: "123", name: "구자욱", birthYear: "1993" };
-  const capture = (url: string) => ({
-    ...page(url),
-    finalUrl: url,
-    html: `<link rel="canonical" href="${url}"><title>${url.split("/w/")[1]}</title>
+const player = { entityId: "123", name: "구자욱", birthYear: "1993" };
+const capture = (url: string) => ({
+  ...page(url),
+  finalUrl: url,
+  html: `<link rel="canonical" href="${url}"><title>${url.split("/w/")[1]}</title>
     <a href="/w/분류:1993년 출생"></a><a href="/w/분류:대한민국의 야구 선수"></a>`,
-  });
+});
+test("verified player adds a child, checks without re-embedding and restores the old set", async () => {
   const old = fixture();
   const child = root + "/2026년";
   const captures = [capture(root), { ...capture(child), body: "시즌 기록 ".repeat(90) }];
@@ -252,5 +258,69 @@ test("verified player adds a child, checks without re-embedding and restores the
     assert.deepEqual(db.read(root), old);
   } finally {
     db.close();
+  }
+});
+test("collect known and linked child pages once; do not cross players or continue after denial", async () => {
+  const calls: string[] = [];
+  const read = async (url: string) => {
+    const u = decodeURI(url);
+    calls.push(u);
+    const link = u === root + "/경력" ? "/계약" : "/경력";
+    const p = capture(u);
+    p.html += `<a href="/w/구자욱${link}"></a><a href="/w/구자욱동명/기록"></a><a href="https://example.org/w/구자욱/외부"></a>`;
+    return p;
+  };
+  const pages = await collectPlayerPages(fixture(), player, read);
+  assert.deepEqual(calls, [root, root + "/경력", root + "/계약"]);
+  assert.equal(pages.length, 3);
+  calls.length = 0;
+  await assert.rejects(
+    collectPlayerPages(fixture(), player, async (url) => {
+      if (calls.length) throw Error("blocked");
+      return read(url);
+    }),
+    /blocked/,
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("credit only lost sentences present in a newly verified child; bind review to both revisions", async () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `선수는 시즌 ${i}번째 경기에서 안타를 기록했다.`);
+  const cap = (suffix: string, body: string) => ({ ...capture(root + suffix), body });
+  const embed = async () => Array(768).fill(2);
+  const old = await stagePlayer(fixture(), player, [capture(root), cap("/경력", lines.join(" "))], embed);
+  const lost = cap("/경력", lines.slice(0, 12).join(" "));
+  const child = cap("/경력/시즌", lines.slice(12).join(" "));
+  const next = await stagePlayer(old, player, [capture(root), lost, child], embed);
+  const db = new LocalIndex(new DatabaseSync(":memory:"));
+  try {
+    db.seed(old);
+    db.restore(root, db.replace(old, next));
+    assert.deepEqual(db.read(root), old);
+  } finally {
+    db.close();
+  }
+  const missing = [capture(root), lost, { ...child, body: lines.slice(0, 12).join(" ") }];
+  const issue = await stagePlayer(old, player, missing, noCall).catch((e) => e.issues?.[0]);
+  assert.equal(issue?.url, "/w/구자욱/경력");
+  assert.equal(issue.moved, 0);
+  await assert.rejects(
+    stagePlayer(old, player, missing, noCall, [{ ...issue, afterHash: issue.afterHash.slice(0, 8) }]),
+    /shrink/,
+  );
+  await assert.rejects(
+    stagePlayer(old, player, [capture(root), { ...lost, body: lost.body + " 변경" }], noCall, [issue]),
+    /shrink/,
+  );
+  const approved = await stagePlayer(old, player, missing, embed, [issue]);
+  const replay = await stage(old, [capture(root), lost], embed, [issue]);
+  const mirror = new LocalIndex(new DatabaseSync(":memory:"));
+  try {
+    mirror.seed(old);
+    assert.throws(() => mirror.replace(old, approved), /shrink/);
+    mirror.restore(root, mirror.replace(old, replay, [issue]));
+    assert.deepEqual(mirror.read(root), old);
+  } finally {
+    mirror.close();
   }
 });

@@ -15,6 +15,11 @@ import {
 import { contentHash, prepareTier2Chunks, type PreparedChunk } from "../../../src/lib/baseball-qa/rag/ingest";
 import { formatDocumentInput, RAG_EMBEDDING_MODEL } from "../../../src/lib/baseball-qa/rag/embed";
 import { RAG_EMBEDDING_DIM } from "../../../src/lib/baseball-qa/rag/contracts";
+import {
+  extractNamuEntitySubdocumentUrls,
+  NAMU_MAX_CRAWL_DEPTH,
+  NAMU_MAX_DOCUMENTS_PER_ENTITY,
+} from "./fetch-namu-browser";
 import { cleanArticleText, fetchNamuDocumentViaCdp, type CdpFetchOptions } from "./fetch-namu-cdp";
 
 export const profile = `${RAG_EMBEDDING_MODEL}:document-v1:${RAG_EMBEDDING_DIM}`;
@@ -118,31 +123,92 @@ function group(s: Snapshot) {
   if (!docs.has(key(s.root))) throw Error("missing root");
   return docs;
 }
-function guard(old: Row[], next: PreparedChunk[]) {
-  if (!next.length || identity(old[0]) !== identity(next[0])) throw Error("missing or mismatched document");
-  // Compare like with like, without changing the backup or inventing separators at 900-char splits.
-  const size = (rows: PreparedChunk[]) =>
-    corpusContentLength(cleanArticleText(rows.map((c) => c.content).join("\n")).replace(/\n/g, ""));
-  const before = size(old),
-    after = size(next);
-  if (!before || !after || after * 10 < before * 7) throw Error("document shrink >30%");
+export type ShrinkReview = {
+  entityId: string;
+  url: string;
+  beforeHash: string;
+  afterHash: string;
+  chunksHash: string;
+};
+export class ShrinkHold extends Error {
+  constructor(readonly issues: (ShrinkReview & { before: number; after: number; moved: number })[]) {
+    super("document shrink >30%: manual review required");
+  }
 }
-
+function comparable(rows: PreparedChunk[]) {
+  return cleanArticleText(rows.map((c) => c.content).join("\n"));
+}
+const compact = (s: string) => s.replace(/\s+/gu, "");
+function checkChanges(
+  beforeDocs: Map<string, Row[]>,
+  changes: Map<string, PreparedChunk[]>,
+  reviews: readonly ShrinkReview[],
+) {
+  const issues: ShrinkHold["issues"] = [];
+  const added = [...changes]
+    .filter(([url]) => !beforeDocs.has(url))
+    .map(([url, rows]) => ({ url, text: compact(comparable(rows)) }));
+  const credited = new Set<string>();
+  for (const [url, next] of [...changes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const old = beforeDocs.get(url);
+    if (!old) continue;
+    if (!next.length || identity(old[0]) !== identity(next[0])) throw Error("missing or mismatched document");
+    const prior = comparable(old),
+      fresh = comparable(next);
+    const before = corpusContentLength(prior.replace(/\n/g, "")),
+      after = corpusContentLength(fresh.replace(/\n/g, ""));
+    if (!before || !after) throw Error("empty document");
+    if (after * 10 >= before * 7) continue;
+    // Count an absent, complete sentence only once and only in a new descendant.
+    const same = compact(fresh);
+    let moved = 0;
+    for (const line of prior.split(/\n|(?<=[.!?])\s+/u)) {
+      const text = compact(line);
+      if (
+        corpusContentLength(text) < 16 ||
+        !/[.!?]$/u.test(text) ||
+        same.includes(text) ||
+        credited.has(text)
+      )
+        continue;
+      if (added.some((child) => child.url.startsWith(url + "/") && child.text.includes(text))) {
+        credited.add(text);
+        moved += corpusContentLength(text);
+      }
+    }
+    if ((after + moved) * 10 >= before * 7) continue;
+    const entityId = old[0].meta.entityId,
+      beforeHash = old[0].documentContentHash,
+      afterHash = next[0].documentContentHash;
+    const chunksHash = contentHash(JSON.stringify(next.map((c) => c.meta.contentHash)));
+    if (
+      !reviews.some(
+        (r) =>
+          r.entityId === entityId &&
+          r.url === url &&
+          r.beforeHash === beforeHash &&
+          r.afterHash === afterHash &&
+          r.chunksHash === chunksHash,
+      )
+    )
+      issues.push({ entityId, url, beforeHash, afterHash, chunksHash, before, after, moved });
+  }
+  if (issues.length) throw new ShrinkHold(issues);
+}
 type Embed = (content: string, title: string) => Promise<number[]>;
 // Keep the unverified entry point restricted to existing pages for offline replays.
-export async function stage(old: Snapshot, pages: Page[], embed: Embed): Promise<Snapshot> {
-  return stagePages(old, pages, embed, new Map());
+export async function stage(
+  old: Snapshot,
+  pages: Page[],
+  embed: Embed,
+  reviews: readonly ShrinkReview[] = [],
+): Promise<Snapshot> {
+  return stagePages(old, pages, embed, new Map(), reviews);
 }
 
-// Identity comes from the roster, not the scraped page. HTML is never persisted.
-export async function stagePlayer(
-  old: Snapshot,
-  player: { entityId: string; name: string; birthYear: string },
-  pages: Capture[],
-  embed: Embed,
-): Promise<Snapshot> {
+type Player = { entityId: string; name: string; birthYear: string };
+function checkRoot(old: Snapshot, player: Player, main: Capture | undefined) {
   const root = key(old.root);
-  const main = pages.find((p) => key(p.url) === root);
   const meta = group(old).get(root)![0].meta;
   if (!main || meta.entityType !== "player" || meta.entityId !== player.entityId)
     throw Error("missing root or player mismatch");
@@ -154,27 +220,73 @@ export async function stagePlayer(
   });
   if (!result.ok) throw Error(result.reason);
   if (key(main.finalUrl) !== root || key(result.canonicalUrl) !== root) throw Error("root mismatch");
+}
+function checkChild(root: string, p: Capture) {
+  const url = key(p.url);
+  const sub = verifyCanonicalSubdocumentIdentity({
+    requestedUrl: p.url,
+    finalUrl: p.finalUrl,
+    html: p.html,
+    entityRootTitle: root.slice(3),
+  });
+  if (!sub.ok) throw Error(sub.reason);
+  if (key(p.finalUrl) !== url || key(sub.canonicalUrl) !== url || "/w/" + sub.sectionPath !== url)
+    throw Error("child mismatch");
+  return sub.sectionPath;
+}
+// Use collectPage with the caller's paced CDP session. Never fall back to the full loader.
+export async function collectPlayerPages(
+  old: Snapshot,
+  player: Player,
+  read: (url: string) => Promise<Capture | null>,
+) {
+  const root = key(old.root),
+    queue = new Map([[root, 1]]);
+  for (const url of group(old).keys()) if (url !== root) queue.set(url, 2);
+  if (queue.size > NAMU_MAX_DOCUMENTS_PER_ENTITY) throw Error("document limit");
+  const pages: Capture[] = [];
+  for (const [url, depth] of queue) {
+    const address = "https://namu.wiki" + url.split("/").map(encodeURIComponent).join("/");
+    const p = await read(address);
+    if (!p && url !== root) continue;
+    if (!p || key(p.url) !== url) throw Error("missing or mismatched capture");
+    if (url === root) checkRoot(old, player, p);
+    else checkChild(root, p);
+    pages.push(p);
+    for (const link of extractNamuEntitySubdocumentUrls(p.html, p.finalUrl, root.slice(3))) {
+      const child = key(link);
+      if (queue.has(child)) continue;
+      if (depth >= NAMU_MAX_CRAWL_DEPTH || queue.size >= NAMU_MAX_DOCUMENTS_PER_ENTITY)
+        throw Error("discovery limit");
+      queue.set(child, depth + 1);
+    }
+  }
+  return pages;
+}
+
+// Identity comes from the roster, not the scraped page. HTML is never persisted.
+export async function stagePlayer(
+  old: Snapshot,
+  player: Player,
+  pages: Capture[],
+  embed: Embed,
+  reviews: readonly ShrinkReview[] = [],
+): Promise<Snapshot> {
+  const root = key(old.root);
+  const main = pages.find((p) => key(p.url) === root);
+  checkRoot(old, player, main);
   const children = new Map<string, string>();
   const checkedAt = { ...old.checkedAt };
   for (const p of pages) {
     const url = key(p.url);
     if (url !== root) {
-      const sub = verifyCanonicalSubdocumentIdentity({
-        requestedUrl: p.url,
-        finalUrl: p.finalUrl,
-        html: p.html,
-        entityRootTitle: root.slice(3),
-      });
-      if (!sub.ok) throw Error(sub.reason);
-      if (key(p.finalUrl) !== url || key(sub.canonicalUrl) !== url || "/w/" + sub.sectionPath !== url)
-        throw Error("child mismatch");
-      children.set(url, sub.sectionPath);
+      children.set(url, checkChild(root, p));
     }
     if (checkedAt[url] !== undefined && !(Date.parse(p.crawledAt) >= Date.parse(checkedAt[url])))
       throw Error("stale capture");
     checkedAt[url] = p.crawledAt;
   }
-  const next = await stagePages(old, pages, embed, children);
+  const next = await stagePages(old, pages, embed, children, reviews);
   group(next);
   return { ...next, checkedAt };
 }
@@ -184,6 +296,7 @@ async function stagePages(
   pages: Page[],
   embed: Embed,
   children: Map<string, string>,
+  reviews: readonly ShrinkReview[] = [],
 ): Promise<Snapshot> {
   const docs = group(old);
   const seen = new Set<string>();
@@ -216,10 +329,11 @@ async function stagePages(
     );
     if (!p.ok) throw Error(p.reason);
     for (const chunk of p.chunks) chunk.contentChars = corpusContentLength(chunk.content);
-    if (prior.length) guard(prior, p.chunks);
+
     if (prior[0]?.documentContentHash !== p.chunks[0].documentContentHash) changed.set(url, p.chunks);
   }
   if (!seen.has(key(old.root))) throw Error("missing root");
+  checkChanges(docs, changed, reviews);
   if (!changed.size) return old;
   // Validate all pages before the first potentially billable call.
   const input = (c: PreparedChunk) => formatDocumentInput(c.content.trim(), c.meta.pageTitle);
@@ -278,11 +392,12 @@ export class LocalIndex {
     group(s);
     return s;
   }
-  replace(old: Snapshot, next: Snapshot) {
+  replace(old: Snapshot, next: Snapshot, reviews: readonly ShrinkReview[] = []) {
     const before = group(old),
       after = group(next);
     if (old.root !== next.root || before.size > after.size) throw Error("missing document");
-    for (const [url, rows] of before) guard(rows, after.get(url) ?? []);
+    for (const url of before.keys()) if (!after.has(url)) throw Error("missing document");
+    checkChanges(before, after, reviews);
     return this.swap(old, next);
   }
   private swap(old: Snapshot, next: Snapshot) {
