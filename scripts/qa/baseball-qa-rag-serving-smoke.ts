@@ -300,6 +300,53 @@ async function run(): Promise<void> {
     assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
     assert.equal(result.source, "unsure");
   }
+  // A wh-question alone is not evidence that its object is a nickname.
+  for (const [name, topic] of [["원태인", "주무기가"], ["박승규", "롤모델이"], ["손주영", "제일 좋은 공이"],
+    ["배찬승", "좋아하는 가수가"], ["김택연", "구종이"], ["나성범", "약한 공이"]]) {
+    const question = `${name} ${topic} 뭐야`;
+    let seen = "";
+    const { deps } = makeDeps({ loadPlayers: async () => [{ ...MOON, name }],
+      searchRag: async () => [{ ...MOON_EVIDENCE, content: `${topic} 화제에 올랐다. 동료들은 그 이야기를 인터뷰에서 자세히 소개했다.` }],
+      callRagLlm: async (_, rows) => { seen = rows[0].content;
+        return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }; },
+    });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, /인터뷰/, question);
+  }
+  for (const [name, question, content, clue] of [
+    ["박동원", "박동원 왜 참치야?", "이름 때문에 별명은 박참치이나, 못할 때는 기름치로 강등된다.", /이름 때문에/],
+    ["권희동", "권희동 영원한 권 유래", "팬들이 가장 많이 불러주는 별명은 영원한 권. 등장곡 가사와 성의 발음이 비슷해서 붙여진 것으로 보인다.", /영원한 권.*발음/],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ loadPlayers: async () => [{ ...MOON, name }],
+      searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async (_, rows) => { seen = rows[0].content;
+        return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }; },
+    });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, clue, question);
+  }
+  {
+    // Detect the nickname before sanitizing and before the six-row cap, even
+    // when its only mention is in a lower-ranked numeric sentence.
+    let count = -1;
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => {
+      const unrelated = { ...MOON_EVIDENCE, embedding: [1, 0, 0], content: "다른 별명은 인터뷰에서 동료가 한 말에서 유래했다." };
+      const ranked = rankEvidenceByQuery([...Array(7).fill(unrelated),
+        { ...unrelated, content: "2015년도에 별빛이라는 별명을 얻었다." }], [1, 0, 0], undefined, project);
+      count = ranked.length;
+      return ranked;
+    }, callRagLlm: async () => { throw Error("no nickname evidence"); } });
+    const result = await answerQuestion("u1", "문보경 별빛이 뭐야", deps);
+    assert.deepEqual([count, result.source], [0, "unsure"]);
+  }
+  {
+    let calls = 0;
+    const { deps } = makeDeps({ searchRag: async () => [MOON_EVIDENCE],
+      callRagLlm: async () => { calls++; throw Error("missing nickname"); } });
+    const result = await answerQuestion("u1", "문보경 왜 불곰이야", deps);
+    assert.deepEqual([calls, result.source], [0, "unsure"]);
+  }
   // A different nickname must not substitute for a missing or sanitized target.
   for (const question of ["양석환 양나양이 뭐야", "양석환의 양나양 뜻 알려줘", "양석환 양나양은 무슨 의미야?", "양석환 왜 양나양이야"]) {
     let calls = 0;

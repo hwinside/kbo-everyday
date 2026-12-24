@@ -579,7 +579,10 @@ export function selectEvidence(rows: RagEvidence[]): RagEvidence[] {
 }
 
 /** `rankEvidenceByQuery` 가 상위 N 절단 앞에서 돌리는 근거 변환기. 빈 문자열이면 탈락. */
-export type EvidenceProjector = (row: RagEvidence) => string;
+export type EvidenceProjector = ((row: RagEvidence) => string) & {
+  // Inspect the complete candidate set before projecting any row or applying the cap.
+  prepare?: (rows: readonly RagEvidence[]) => void;
+};
 
 // Same exclusion before retrieval, in untrusted excerpts, and before storage.
 export function isPrivatePlayerTopic(text: string): boolean {
@@ -750,7 +753,7 @@ function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nick
     // discard the entire sentence, and no year licenses a numeric answer.
     const part = nicknameContext ? raw.replace(/(?<![\p{N}.,+-])(?:19|20)\d{2}\s*(시즌|년)(?![차간생\p{N}])/gu,
       (_, unit) => unit === "시즌" ? "해당 시즌" : "그해") : raw;
-    if (nicknameContext && /^별명은 [가-힣A-Za-z]{2,12}\.$/u.test(part)) {
+    if (nicknameContext && /^(?:[가-힣A-Za-z ]+ )?별명은 [가-힣A-Za-z]{1,12}(?: [가-힣A-Za-z]{1,12}){0,3}\.$/u.test(part)) {
       clean.push(part);
       continue;
     }
@@ -2367,6 +2370,7 @@ export function rankEvidenceByQuery(
   //   후처리로 바꾸면 rank 7 이하 clean 근거가 영원히 도달하지 못한다(삼순 2026-08-16 P1-a).
   const survivors: RagEvidence[] = [];
   let lockedGrade: SourceGrade | null = null;
+  projector.prepare?.(ranked);
   for (const row of ranked) {
     const content = projector(row);
     if (content.length < 20) continue;

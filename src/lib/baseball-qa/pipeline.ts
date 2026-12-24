@@ -5209,31 +5209,49 @@ function screenPlayerPrivacy(result: ValidatedRagAnswer): ValidatedRagAnswer {
 
 // Keep a nickname mention and its neighbours. Evidence can span sentences;
 // the model must distinguish an origin from mere usage, not match a verb list.
-function nicknameOriginProjector(question: string, player: string): typeof projectPlayerDescriptiveRow | null {
+function nicknameOriginProjector(question: string, player: string): (EvidenceProjector & { isBound?: () => boolean }) | null {
   const q = question.normalize("NFKC").replace(/[“”‘’'"「」?!？]/gu, "").trim();
   const subject = q.replace(player, "").trim().replace(/^(?:의|은|는|이|가|선수의?)\s+/u, "").replace(/^별명\s+/u, "");
   const meaning = /^(.+?)(?:이|가|은|는|의|란)?\s*(?:(?:무슨|어떤)\s*)?(?:뜻|의미|유래|뭐야|뭔가요|뭐예요|뭐에요)/u.exec(subject)?.[1]?.trim();
   const origin = /왜|이유|유래|어쩌다|어째서|배경/u.test(q);
-  if (!origin && (!meaning || /(?:별명|별칭|애칭|장점|단점|강점|약점|특징|스타일|징크스|포지션|장단점)$/u.test(meaning))) return null;
+  if (!origin && (!meaning || /^(?:별명|별칭|애칭)$/u.test(meaning))) return null;
   const target = /([가-힣A-Za-z]+?)(?:이?라고|이?라\s*불|이?라는\s*별명)/u.exec(q)?.[1]
     ?? /(?:왜|어째서)\s+(.+?)(?:이?야|이?였어|이?에요|인가요)$/u.exec(q)?.[1]
     ?? /([^\s]+?)(?:이|가)\s*왜\s*별명/u.exec(q)?.[1]
-    ?? meaning;
+    ?? (origin && !/유래/u.test(q) ? undefined : meaning);
   if (!target && !/별명|별칭|애칭|불리|불려|부르/u.test(q)) return null;
   if (!target || /^(?:별명|별칭|애칭)$/u.test(target)) return projectPlayerDescriptiveRow;
   const key = normalizeKey(target).replace(/[^가-힣a-zA-Z0-9]/gu, "");
   // Bind whole labels (including spaced names), not prefixes of other nicknames.
-  const particle = /(?:[이가은는을를의로도와과]|으로|이?라[고는서]?|이?라고도|이?다|인데|에서|(?:이었|였)다고?)?/u;
+  const surname = /^[가-힣]$/u.test(player[0]) && key.length >= 2 ? `(?:${player[0]})?` : "";
+  const particle = /(?:[이가은는을를의로도와과]|으로|이나|이?라[고는서]?|이?라고도|이?다|인데|에서|(?:이었|였)다고?)?/u;
   const label = key && new RegExp(
-    `(?:^|[^가-힣a-z0-9])${[...key].join("\\s*")}${particle.source}(?=$|[^가-힣a-z0-9])`, "iu",
+    `(?:^|[^가-힣a-z0-9])${surname}${[...key].join("\\s*")}${particle.source}(?=$|[^가-힣a-z0-9])`, "iu",
   );
-  return row => {
+  // An ambiguous “X가 뭐야” stays on the normal path unless the source
+  // actually names X as a nickname. Bind once per request, across all rows.
+  let bound = origin || /뜻|의미|별명|별칭|애칭/u.test(subject);
+  const prepare = (rows: readonly RagEvidence[]) => {
+    if (bound || !label) return;
+    bound = rows.some(row => row.content.normalize("NFKC").split(/[.!?。\n]/u).some(sentence => {
+      const match = label.exec(sentence);
+      if (!match) return false;
+      const before = sentence.slice(0, match.index + 1);
+      const after = sentence.slice(match.index + match[0].length);
+      return /(?:별명|별칭|애칭)(?:은|이|인|으로)?\s*['“‘"]?$/u.test(before)
+        || /^['”’"]?\s*(?:별명|별칭|애칭|불리|불린|부른|부르)/u.test(after);
+    }));
+  };
+  const project = (row: RagEvidence) => {
+    if (!bound) prepare([row]);
+    if (!bound) return projectPlayerDescriptiveRow(row);
     const sentences = projectPlayerDescriptiveRow(row, true).split(/(?<=[.!?。])\s+/u);
     const hits = sentences.map(sentence => label && label.test(sentence.normalize("NFKC")));
     // Keep adjoining context for origin questions, not another named explanation.
     return sentences.filter((sentence, i) => hits[i] || (origin && (hits[i - 1] || hits[i + 1])
       && !/다른\s*별명|(?:은|는)\s+.*별명|(?:이?라고|이?라서)\s*불/u.test(sentence))).join(" ");
   };
+  return Object.assign(project, { prepare, isBound: () => bound });
 }
 
 // Only answer closed roster fields for a uniquely identified player. Do not
@@ -5267,7 +5285,7 @@ async function answerPlayerDescriptiveQuestion(
   rosterNumber?: string | null,
 ): Promise<QaResult | null> {
   const originProject = nicknameOriginProjector(question, candidate.name);
-  const project = originProject ?? projectPlayerDescriptiveRow;
+  const project: EvidenceProjector = originProject ?? projectPlayerDescriptiveRow;
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
     return { status: 200, answer: SYSTEM_ERROR_ANSWER, source: "error", remaining };
@@ -5290,6 +5308,7 @@ async function answerPlayerDescriptiveQuestion(
     //   여기서 반환값에 후처리로 걸면 이미 잘린 6건만 보게 되어 계약이 깨진다.
     //   등급 단일화·명분없는 근거 탈락·상위 N 은 projection 경로 안에 그대로 들어있다.
     const searched = await deps.searchRag!(candidate, question, project);
+    project.prepare?.(searched);
     // 🔴 그리고 경계에서 **한 번 더** 걱맞다. seam 안 projection 은 rank 7 도달을 위한 것이고,
     //   이 재적용은 **정제되지 않은 근거가 LLM 에 닿지 않는다**는 불변을 지키기 위한 것이다.
     //   `searchRag` 구현체가 projector 를 무시해도(다른 배선·미래 구현) 지시문·수치 chunk 가
@@ -5330,7 +5349,7 @@ async function answerPlayerDescriptiveQuestion(
   //   roster 블록 + 직전 턴 + 숫자 근거없음 프롬프트 계약을 갖는다. 어떤 질문(정정·
   //   복합·서술 포함)이든 LLM 이 블록 데이터 안에서 답하고, 모르는 건 모른다고 말하는
   //   것이 unsure 상용구보다 낫다("잘못을 지적하니 모르겠다고 나오는 건 더 문제").
-  if (!evidence.length && originProject) {
+  if (!evidence.length && originProject && (originProject.isBound?.() ?? true)) {
     return settleThroughDurableBoundary({ source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
       { userId, question, questionNorm, remaining, deps });
   }
