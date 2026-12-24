@@ -156,6 +156,7 @@ export function transferReasonHold(player: PlayerRef, nowMs: number, askedTeam: 
   return {
     answer: `${scope}확인된 이적은 ${player.name} 선수의 ${from} → ${to} 이동입니다. 구단 발표일은 ${row.announcedAt}입니다. 이 기록만으로는 ${limitation}를 확인할 수 없어요.\n\n📄 출처: ${source.label}`,
     sourceUrl: row.sourceUrl,
+    transferTarget: `${row.name}, ${from} → ${to}`,
   };
 }
 

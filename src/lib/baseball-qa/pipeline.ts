@@ -4441,6 +4441,7 @@ export function validateLlmResponse(raw: string, question = "", previous?: Conte
 /** 사전에서 정규화 exact 매칭 (term/alias 각각 key·question 두 정규화 레벨로 인덱싱) */
 /** LLM 재서술 호출에 함께 넘기는 부가 맥락 — 직전 턴 + 현재 로스터 블록 (축 A·D). */
 export interface RagLlmExtras {
+  transferTarget?: string;
   recordbookRequest?: boolean;
   allowRecordbookGeneral?: boolean;
   /** Server-owned official RAG reference clock; injectable for replay. */
@@ -5276,6 +5277,8 @@ async function answerPlayerDescriptiveQuestion(
       if (!won) return { status: 202, answer: "", source: "pending", remaining };
     }
     try {
+      const move = selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer);
+      if (move?.transferTarget) extras = { ...extras, transferTarget: move.transferTarget };
       llm = await deps.callRagLlm!(question, evidence, extras);
     } catch {
       // 공급자 호출 실패도 우리 쪽 고장이다 — 근거는 이미 찾았다.
@@ -5284,14 +5287,13 @@ async function answerPlayerDescriptiveQuestion(
   }
 
   const validated = validateRagResponse(llm.text);
-  if (validated.kind !== "grounded") {
+  const observation = ragObservation("player", question, validated);
+  const fallback = transferFallbackForResponse(validated, numericQuestion, observation.ragQuestionNumericCount, verifiedTransfer);
+  if (validated.kind !== "grounded" || fallback) {
     // 저장 실패는 throw 전파 — 재처리는 ambiguous 경로로 fail-close 되어 재호출이 없다.
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다(toneCompliant 와 같은 축).
     // 선수 문서 답변 검증 실패는 질문 이해 실패가 아니다. 재생·로그·즉시 응답을 맞춘다.
-    const observation = ragObservation("player", question, validated);
-    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
-      ? selectTransferFallback(numericQuestion || observation.ragQuestionNumericCount !== 0, verifiedTransfer) : null;
     const answer = fallback?.answer ?? renderRagHold(validated);
     const matchPath: MatchPath = fallback ? "history_hold" : "unsure";
     const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
@@ -5309,13 +5311,13 @@ async function answerPlayerDescriptiveQuestion(
   const sourceUrl = displayProvenanceOf(evidence[0])?.url;
   if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
     answer, source: "rag", sourceUrl,
-    toneCompliant: validated.toneCompliant, ...ragObservation("player", question, validated),
+    toneCompliant: validated.toneCompliant, ...observation,
   }, llm));
   await deps.log({
     userId, question, questionNorm, matchPath: "rag", answer,
     inputTokens: llm.inputTokens, outputTokens: llm.outputTokens,
     toneCompliant: validated.toneCompliant,
-    ...ragObservation("player", question, validated),
+    ...observation,
   });
   return { status: 200, answer, source: "rag", remaining, sourceUrl };
 }
@@ -5665,6 +5667,17 @@ async function buildLiveTeamBlockForCandidate(
   }
 }
 
+// Only explicit model metadata on an otherwise valid reply can replace a grounded answer.
+export function transferFallbackForResponse(
+  validated: ValidatedRagAnswer, numericQuestion: boolean, numericCount: number | null,
+  verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
+) {
+  if (!verifiedTransfer || numericQuestion || numericCount !== 0) return null;
+  const absent = validated.kind === "grounded" ? validated.reasonFound === false
+    : validated.kind === "insufficient" && validated.reason === "model_insufficient";
+  return absent ? selectTransferFallback(false, verifiedTransfer) : null;
+}
+
 export function selectTransferFallback(
   numericQuestion: boolean,
   verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
@@ -5749,6 +5762,8 @@ async function answerTeamRagQuestion(
       if (!won) return { status: 202, answer: "", source: "pending", remaining };
     }
     try {
+      const move = selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer);
+      if (move?.transferTarget) extras = { ...extras, transferTarget: move.transferTarget };
       llm = await deps.callTeamRagLlm(question, evidence, extras);
     } catch {
       // 경계를 이미 소비했을 수 있어 기존 경로로 내려보내지 않는다.
@@ -5776,16 +5791,13 @@ async function answerTeamRagQuestion(
   const validated = validateRagResponse(llm.text, {
     maxChars: RAG_ANSWER_MAX_CHARS,
   });
-  if (validated.kind !== "grounded") {
+  const fallback = transferFallbackForResponse(validated, numericQuestion, numericTokenCount(question), verifiedTransfer);
+  if (validated.kind !== "grounded" || fallback) {
     // 근거로 답을 못 만들었다(근거 밖 숫자 포함 또는 여러 chunk 조합). 재호출 없이 종결한다.
     // 수치 질문이었으면 "순위표에서 보세요" 안내가 정확한 다음 행동이다.
     // ⚠️ 비수치 실패는 `BLOCKED_ANSWER` 가 아니다 (삼순 2026-08-08 ①). 유저는 구단을
     //   정확히 물었고 우리가 근거로 답을 못 만든 것이다 — "야구 이야기만 답할 수 있어요" 는
     //   질문을 탓하는 말이다.
-    // Keep grounded answers and all validation failures intact. Only an explicit
-    // lack of evidence may use a separately sourced, verified move.
-    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
-      ? selectTransferFallback(numericQuestion, verifiedTransfer) : null;
     const answer = fallback?.answer ?? (numericQuestion ? TEAM_STAT_HOLD_ANSWER : renderRagHold(validated));
     const matchPath: MatchPath = numericQuestion || fallback ? "history_hold" : "unsure";
     const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
