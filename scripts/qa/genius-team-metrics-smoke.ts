@@ -42,10 +42,32 @@ async function main() {
     await hold(`LG ${scope} 팀 홈런 순위`);
     await hold(`SSG ${scope} 팀 평균자책점 몇 위`);
   }
-  for (const metric of ["피홈런", "피안타", "실책", "볼넷", "출루율", "장타율", "실점", "다승", "승률", "홀드", "득점권 타율", "홈런 허용", "도루 저지율", "순장타율", "수비율", "최소 실점", "희생번트", "알수없는지표"]) {
+  for (const metric of ["피홈런", "피안타", "득점권 타율", "홈런 허용", "도루 저지율"]) {
     await hold(`SSG 팀 ${metric} 순위`);
     await hold(`LG 팀 ${metric} 몇 등`);
   }
+  for (const metric of ["실책", "볼넷", "출루율", "장타율", "실점", "다승", "승률", "홀드", "순장타율", "수비율", "최소 실점", "희생번트", "알수없는지표"]) {
+    for (const q of [`SSG 팀 ${metric} 순위`, `LG 팀 ${metric} 몇 등`]) {
+      const result = await rank(q);
+      assert.match(result.answer, /2026 KBO 리그 순위는 (?:6|1)위입니다/, q);
+      assert.match(result.answer, /다른 기록이나 조건/, q);
+      assert.doesNotMatch(result.answer, /10개 구단 중/, q);
+    }
+  }
+  const allStandings = clubs.map(c => ({ ...row, teamId: c.teamId, ranking: c.teamId }));
+  for (const q of ["한화 순위 몇 위야", "한화이글스 몇위인가여", "안녕 기아 몇위야", "두산 요즘 몇 위임?", "NC 최종 순위", "한화 승리 순위"]) {
+    const { result } = await ask(q, allStandings);
+    assert.match(result.answer, /2026 KBO 리그 순위는 \d+위입니다/, `${q}: ${result.answer}`);
+  }
+  for (const [q, fields] of [["한화 승률이랑 순위", ["승률", "561"]], ["삼성 게임차랑 순위", ["게임차", "0.0"]],
+    ["KIA 몇 승 몇 패 몇 위야", ["78", "61"]]] as const) {
+    const { result } = await ask(q, allStandings);
+    for (const value of ["KBO 리그 순위", ...fields]) assert.ok(result.answer.includes(value), `${q}: ${result.answer}`);
+  }
+  for (const q of ["LG 홈런 몇위임", "LG 팀 홈런 몇 위에요", "LG 팀 홈런 리그에서 몇 위야"]) {
+    assert.match((await rank(q)).answer, /공동 3위/, q);
+  }
+  assert.match((await rank("라이온즈 도루 순위 몇 위야", { ...data, batting: batting.map(r => ({...r, sb: r.teamId})) })).answer, /삼성 팀 도루.*3위/);
   await hold("LG 팀 홈런 순위와 승률");
   await hold("LG 리그 순위와 팀 홈런 순위");
   await hold("SSG 올해 승수와 팀 방어율 몇 위");
@@ -56,11 +78,13 @@ async function main() {
     await hold(`${club} 홈에서 팀 방어율 몇 등이야`);
     await hold(`${club} 팀 피홈런 순위`);
   }
-  await hold("LG와 두산 팀 실책 순위");
+  const pairFallback = await ask("LG와 두산 팀 실책 순위", allStandings);
+  assert.match(pairFallback.result.answer, /KBO 리그 순위.*다른 기록이나 조건/s);
+  assert.match((await rank("LG 불펜 팀 평균자책점 몇 위")).answer, /그 조건의 팀 순위/);
   await hold("LG 팀 타율 순위", { ...data, batting: batting.map((r,i) => ({ ...r, avg:i === 9 ? 1.01 : 0.25 })) });
   assert.match((await rank("SSG 팀 방어율 몇 등이야")).answer, /5위\(5.16\)/);
   assert.match((await rank("LG 오늘 기준 팀 홈런 몇 위야?")).answer, /공동 3위/);
-  assert.match((await rank("LG 지금 몇 위")).answer, /LG 순위는 1위/);
+  assert.match((await rank("LG 지금 몇 위")).answer, /LG의 2026 KBO 리그 순위는 1위/);
   assert.match((await rank("LG 팀 WHIP 순위", { ...data, pitching: pitching.map((r,i) => ({ ...r, whip: 1+i/10 })) })).answer, /중 1위\(1\)/);
   assert.match((await rank("SSG 팀 평균자책점 순위", { ...data, fetchedAt:new Date(now-3600000).toISOString() })).answer, /5위\(5.16\)/);
   for (const [q, expected] of [["LG 홈런 몇 위", "LG 팀 홈런은 10개 구단 중 공동 3위(12개)입니다."],
@@ -70,7 +94,7 @@ async function main() {
     assert.ok(result.answer.includes("앱 팀기록") && !result.answer.includes("앱 순위표"));
   }
   assert.equal((await ask("LG 홈런 몇 위", [], undefined, data)).calls, 0, "independent of standings");
-  assert.match((await rank("LG 순위와 팀 홈런 수")).answer, /LG 순위는 1위입니다.\nLG 팀 홈런은 12입니다/);
+  assert.match((await rank("LG 순위와 팀 홈런 수")).answer, /LG의 2026 KBO 리그 순위는 1위입니다.\nLG 팀 홈런은 12입니다/);
   assert.match((await rank("LG 팀 홈런 순위와 팀 평균자책점 순위")).answer, /공동 3위.*\nLG 팀 평균자책점은 10개 구단 중 2위/);
   assert.equal((await rank("SSG 팀 평균자책점 순위", { ...data, pitching: pitching.slice(0, 9) })).source, "history_hold");
   for (const bad of [batting.slice(1), [...batting.slice(0, 9), batting[0]],
@@ -80,7 +104,7 @@ async function main() {
   for (const overrides of [{ season: 2025 }, { fetchedAt: undefined }, { fetchedAt: new Date(now - 3600001).toISOString() }, { fetchedAt: new Date(now + 1).toISOString() }]) {
     assert.equal((await rank("SSG 팀 평균자책점 순위", { ...data, ...overrides })).source, "history_hold");
   }
-  assert.match((await rank("LG 순위")).answer, /LG 순위는 1위/);
+  assert.match((await rank("LG 순위")).answer, /LG의 2026 KBO 리그 순위는 1위/);
   assert.match((await rank("LG 팀 홈런 수")).answer, /LG 팀 홈런은 12입니다/);
   for (const q of ["LG 올해 몇 승 몇 패야?", "LG 몇 패 몇 승이야?", "LG 승리 수와 패배 수 알려줘"]) {
     const { result, calls, logs } = await ask(q);

@@ -434,7 +434,14 @@ export function resolveTeamRecord(
   return { kind: "ok", team: canonicalTeam, label, value: String(raw) };
 }
 
-// Season metadata is valid only for a fully understood question. Consume recognized
+export const TEAM_RANK_SCOPE_HOLD = "그 조건의 팀 순위는 확인할 자료가 없습니다.";
+export const LEAGUE_RANK_NOTICE = " 다른 기록이나 조건의 순위를 물으셨다면 해당 자료는 없습니다.";
+
+export function leagueRankLabel(season?: number): string {
+  return `${season && Number.isInteger(season) && season >= 1900 && season <= 9999 ? `${season} ` : ""}KBO 리그 순위`;
+}
+
+// Only metric ranks require a fully understood question. Consume recognized
 // spans rather than guessing every possible opponent, split, period or unsupported stat.
 export function supportsTeamRankScope(
   question: string,
@@ -443,9 +450,12 @@ export function supportsTeamRankScope(
   season: number,
 ): boolean {
   if (!metrics.includes("ranking")) return true;
-  // No standings field (e.g. wins) can silently turn into league position.
-  if (metrics.some(m => m !== "ranking" && TEAM_METRICS[m].source === "standings")) return false;
+  const hasStat = metrics.some(m => TEAM_METRICS[m].source !== "standings");
+  const hasStanding = metrics.some(m => m !== "ranking" && TEAM_METRICS[m].source === "standings");
+  if (hasStanding && (hasStat || !/(?:랑|와|과|하고|및|,|몇\s*[승패])/.test(question))) return false;
   let text = question.normalize("NFKC").toLowerCase();
+  // “순위 몇 위야” repeats one rank cue, not two separate requests.
+  text = text.replace(/(?:순위|랭킹|등수)\s*(?:는|가)?\s*몇\s*(?:위|등)/g, "순위");
   const rankWords = text.match(new RegExp(TEAM_RANK_PATTERN.source, "g")) ?? [];
   if (rankWords.length > 1 && (rankWords.length > metrics.length - 1 || !rankedTeamMetrics(text, metrics).length)) return false;
   for (const alias of [...aliases].sort((a, b) => b.length - a.length)) {
@@ -459,10 +469,10 @@ export function supportsTeamRankScope(
   }
   // Do not strip single letters inside an unknown word (피홈런 → 피, 장타율 stays intact).
   text = text.replace(new RegExp(`(?<!\\d)${season}(?!\\d)\\s*년?`, "g"), " ")
-    .replace(/오늘\s*기준|현재까지|지금까지|이번\s*시즌|올\s*시즌|정규\s*(?:시즌|리그)|올해|현재|지금|시즌|누적|전체|기준|kbo|리그|구단|팀/g, " ")
+    .replace(/오늘\s*기준|현재까지|지금까지|이번\s*시즌|올\s*시즌|정규\s*(?:시즌|리그)|올해|현재|지금|시즌|누적|전체|기준|kbo|리그에서|리그|구단|팀/g, " ")
     .replace(/알려\s*(?:주세요|줘요|줘)|궁금(?:합니다|해요|해)|어떻게\s*(?:되나요|돼요|돼)|부탁(?:해요|해|합니다)/g, " ");
   return text.split(/[\s,.?!~·]+/u).every(word =>
-    /^(?:이야|야|인가요|인가|입니까|인지|이니|니|이에요|예요|요|은|는|가|이|을|를|의|와|과|랑|하고|및|수|좀|도|으로|로)?$/.test(word));
+    /^(?:이야|야|임|에요|인가요|인가|입니까|인지|이니|니|이에요|예요|요|은|는|가|이|을|를|의|와|과|이?랑|하고|및|수|좀|도|으로|로)?$/.test(word));
 }
 
 // /api/team-records: 30 min in memory + CDN 10 min fresh + 20 min stale-while-revalidate.

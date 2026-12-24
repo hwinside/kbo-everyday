@@ -141,6 +141,9 @@ import {
   resolveTeamMetricRank,
   rankedTeamMetrics,
   supportsTeamRankScope,
+  TEAM_RANK_SCOPE_HOLD,
+  LEAGUE_RANK_NOTICE,
+  leagueRankLabel,
   isTeamPairMetric,
   isTeamScoreQuestion,
   kstSeasonOf,
@@ -6628,7 +6631,10 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     if (operationAnswer) return settleThroughDurableBoundary(operationAnswer, operationAnswer.answer, { userId, question, questionNorm, remaining, deps });
     // Preserve supported AVG/career answers; unsupported league rankings get
     // honest navigation, not a scalar value or ungrounded generated winner.
-    const guide = !mentionsAnyRosterName(question, players) && resolveCareerMetricIntent(question) === null
+    // “라이온즈 도루 순위 몇 위야” asks for the club's position, not a list of players.
+    const clubPosition = baseRoute === "team_record" && /몇\s*(?:위|등)/.test(question)
+      && !/선수|타자|투수|누구/.test(question);
+    const guide = !clubPosition && !mentionsAnyRosterName(question, players) && resolveCareerMetricIntent(question) === null
       ? leaderboardGuide(question) : null;
     if (guide) return settleThroughDurableBoundary(
       { ...guide, source: "scope_guide" }, guide.answer,
@@ -6844,11 +6850,15 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     // 단일 구단과 같은 계약: 원값 그대로 · 한 팀이라도 없으면 통째로 fail-close · LLM 미경유.
     // 3개 이상은 열지 않는다(폐쇄집합 2 고정) — 열거 대상이 늘면 질문 의도가 모호해진다.
     const mentionedTeams = mentionedTeamCanonicals(question);
+    let leagueNotice = "";
     if (intent.kind === "query" && intent.metrics.includes("ranking")) {
       const aliases = TEAM_ALIASES.filter(team => mentionedTeams.includes(team.canonical))
         .flatMap(team => [...team.shorts, ...team.nicks]);
       if (!supportsTeamRankScope(question, intent.metrics, aliases, currentSeason)) {
-        return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+        if (intent.metrics.some(m => TEAM_METRICS[m].source !== "standings")) {
+          return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
+        }
+        leagueNotice = LEAGUE_RANK_NOTICE;
       }
     }
     if (mentionedTeams.length === 2 && (intent.kind === "query" && intent.metric === "record" || /상대\s*전적|맞대결\s*전적/.test(question))) {
@@ -6894,7 +6904,11 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
         pairRecords,
         teamIdOfCanonical,
       );
-      if (pair.kind === "ok") return settleTeam(composeTeamPairAnswer(pair) + composeTeamRecordProvenance([intent.metric], pairStandings, pairRecords), "kbo_structured");
+      if (pair.kind === "ok") {
+        const labeled = intent.metric === "ranking" ? { ...pair, label: leagueRankLabel(pairStandings.season) } : pair;
+        return settleTeam(composeTeamPairAnswer(labeled) + leagueNotice
+          + composeTeamRecordProvenance([intent.metric], pairStandings, pairRecords), "kbo_structured");
+      }
       return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
     }
     // 지표를 못 잊거나(우승 횟수·상대전적 등 미서빙 값) 구단을 하나로 특정하지 못하면
@@ -6937,12 +6951,12 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       return settleTeam(SYSTEM_ERROR_ANSWER, "error");
     }
     if (ranked.length) {
-      if (ranked.length + 1 !== intent.metrics.length) return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+      if (ranked.length + 1 !== intent.metrics.length) return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
       const now = (deps.now ?? Date.now)();
       const answers: string[] = [];
       for (const metric of ranked) {
         const result = resolveTeamMetricRank(metric, canonicalTeam, records, TEAM_ALIASES, now);
-        if (result.kind !== "ok") return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+        if (result.kind !== "ok") return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
         answers.push(composeTeamRecordAnswer(result));
       }
       return settleTeam(answers.join("\n") + composeTeamRecordProvenance(ranked, standings, records), "kbo_structured");
@@ -6952,7 +6966,9 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     }));
     if (outcomes.some(({ outcome }) => outcome.kind === "ok")) {
       const answer = outcomes.map(({ metric, outcome }) => outcome.kind === "ok"
-        ? composeTeamRecordAnswer(outcome)
+        ? metric === "ranking"
+          ? `${canonicalTeam}의 ${leagueRankLabel(standings.season)}는 ${outcome.value}입니다.${leagueNotice}`
+          : composeTeamRecordAnswer(outcome)
         : `${canonicalTeam} ${TEAM_METRICS[metric].label} 자료는 확인하지 못했습니다.`).join("\n");
       const answeredMetrics = outcomes.filter(({ outcome }) => outcome.kind === "ok").map(({ metric }) => metric);
       return settleTeam(answer + composeTeamRecordProvenance(answeredMetrics, standings, records), "kbo_structured");
