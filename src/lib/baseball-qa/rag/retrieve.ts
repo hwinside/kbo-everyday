@@ -958,7 +958,7 @@ const FA_CURRENT_CRITERIA_PROMPT = [
 ].join("\n");
 
 export interface RagRequestExtras {
-  checkTransferReason?: boolean;
+  transferTarget?: string;
   /** Historical record fallback only; never licenses current totals. */
   recordbookRequest?: boolean;
   /** Only implicit retrieval promotion may retain non-record GENERAL answers. */
@@ -1197,9 +1197,15 @@ export function buildRagLlmRequest(
     interpretationSummary,
     "<출처 결속 해석 요약 끝>",
   );
-  const checkReason = extras.checkTransferReason && !extras.definition && !extras.ruleRequest
+  const checkReason = extras.transferTarget && !extras.definition && !extras.ruleRequest
     && (systemPrompt === RAG_SYSTEM_PROMPT || systemPrompt === RAG_TEAM_SYSTEM_PROMPT);
-  const reasonContract = "기존 JSON 필드에 reasonFound 불리언을 추가한다. 자료가 질문한 선수의 해당 이적 사유를 직접 설명하면 true로 두고 답에 그 사유를 담는다. 소속·이동 사실뿐이거나 이유가 없다는 안내뿐이면 false다. 추측하지 않는다.";
+  if (checkReason) sections.push(`<대상 정보>확인된 이적 대상: ${extras.transferTarget}</대상 정보>`);
+  const reasonContract = [
+    "기존 JSON 필드에 reasonFound 불리언을 추가한다. 질문의 이적은 대상 정보에 표시된 선수의 전 구단 → 새 구단 이동이다. 대상 정보 자체는 이유의 근거가 아니다.",
+    "자료가 바로 이 구단 이동의 이유를 직접 설명할 때만 true로 두고 그 이유를 답한다. 두 구단명이 모두 명시되지 않아도 문맥상 같은 이동임이 분명하면 된다. 구단의 영입 목적을 선수 개인의 동기로 바꾸지 않는다.",
+    "수비 위치·타순·보직 변경, 군 입대, 지명, 이전 이적, 다른 선수의 이동 사유는 대상이 아니다. 부상·재활·복귀 경위만 있고 이적 결정과의 인과관계가 명시되지 않았다면 이적 이유로 추론하지 않는다.",
+    "이적 사실과 별개인 이유를 이어 붙이지 않는다. 예: A가 이적했다. B가 출전 기회를 찾아 떠났다 → A의 이적 이유는 없다. 해당 이적 사유가 없거나 불명확하면 reasonFound는 false, status는 INSUFFICIENT로 두고 다른 사건을 설명하지 않는다.",
+  ].join("\n");
   const original = systemPrompt === RAG_TEAM_SYSTEM_PROMPT ? TEAM_CORRECTION_RESPONSE_SCHEMA : {
     type: "OBJECT", properties: { status: { type: "STRING", enum: ["GROUNDED", "INSUFFICIENT"] }, answer: { type: "STRING" } },
     required: ["status", "answer"],
@@ -1222,7 +1228,12 @@ export function buildRagLlmRequest(
       maxOutputTokens: BASEBALL_GENIUS_MAX_OUTPUT_TOKENS,
       responseMimeType: "application/json",
       ...(checkReason ? { responseSchema: {
-        ...original, properties: { ...original.properties, reasonFound: { type: "BOOLEAN" } },
+        ...original,
+        propertyOrdering: ["reasonFound", ...Object.keys(original.properties)],
+        properties: {
+          reasonFound: { type: "BOOLEAN", description: "먼저 자료에서 원인과 그 결과를 짝지어 확인한다. 결과가 대상 선수의 해당 구단 이적 결정일 때만 true. 이적 사실 옆에 다른 사건의 이유가 있어도 false." },
+          ...original.properties,
+        },
         required: [...original.required, "reasonFound"],
       } } : systemPrompt === RAG_TEAM_SYSTEM_PROMPT ? { responseSchema: TEAM_CORRECTION_RESPONSE_SCHEMA } : {}),
       ...(official ? { responseSchema: recordbook ? {

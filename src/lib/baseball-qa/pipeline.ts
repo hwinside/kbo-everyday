@@ -4441,7 +4441,7 @@ export function validateLlmResponse(raw: string, question = "", previous?: Conte
 /** 사전에서 정규화 exact 매칭 (term/alias 각각 key·question 두 정규화 레벨로 인덱싱) */
 /** LLM 재서술 호출에 함께 넘기는 부가 맥락 — 직전 턴 + 현재 로스터 블록 (축 A·D). */
 export interface RagLlmExtras {
-  checkTransferReason?: boolean;
+  transferTarget?: string;
   recordbookRequest?: boolean;
   allowRecordbookGeneral?: boolean;
   /** Server-owned official RAG reference clock; injectable for replay. */
@@ -5277,9 +5277,8 @@ async function answerPlayerDescriptiveQuestion(
       if (!won) return { status: 202, answer: "", source: "pending", remaining };
     }
     try {
-      if (selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer)) {
-        extras = { ...extras, checkTransferReason: true };
-      }
+      const move = selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer);
+      if (move?.transferTarget) extras = { ...extras, transferTarget: move.transferTarget };
       llm = await deps.callRagLlm!(question, evidence, extras);
     } catch {
       // 공급자 호출 실패도 우리 쪽 고장이다 — 근거는 이미 찾았다.
@@ -5763,9 +5762,8 @@ async function answerTeamRagQuestion(
       if (!won) return { status: 202, answer: "", source: "pending", remaining };
     }
     try {
-      if (selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer)) {
-        extras = { ...extras, checkTransferReason: true };
-      }
+      const move = selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer);
+      if (move?.transferTarget) extras = { ...extras, transferTarget: move.transferTarget };
       llm = await deps.callTeamRagLlm(question, evidence, extras);
     } catch {
       // 경계를 이미 소비했을 수 있어 기존 경로로 내려보내지 않는다.

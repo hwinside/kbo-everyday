@@ -637,18 +637,23 @@ test('field selection separates announcement, roster, draft and debut', async ()
 });
 
 test('numeric questions and missing attribution independently reject transfer fallback', () => {
-  const move = { answer: 'verified', sourceUrl: 'https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743' };
+  const move = { answer: 'verified', transferTarget: '정철원, 롯데 → 키움', sourceUrl: 'https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743' };
+  for (const reasonFound of [0, 'false', null, {}, true, false]) {
+    const parsed = validateRagResponse(JSON.stringify({ status: 'GROUNDED', answer: '자료에는 이적 이유가 없습니다.', reasonFound }));
+    assert.equal(parsed.kind, 'grounded');
+    assert.equal('reasonFound' in parsed, typeof reasonFound === 'boolean', JSON.stringify(reasonFound));
+  }
   const grounded = validateRagResponse(JSON.stringify({status:'GROUNDED',answer:'자료에는 이적 이유가 없습니다.',reasonFound:false}));
   const insufficient = validateRagResponse(JSON.stringify({status:'INSUFFICIENT'}));
   for (const result of [grounded, insufficient]) {
     assert.equal(transferFallbackForResponse(result, false, 0, () => move), move);
     assert.equal(transferFallbackForResponse(result, false, 1, () => move), null);
     assert.equal(transferFallbackForResponse(result, true, 0, () => move), null);
-    assert.equal(transferFallbackForResponse(result, false, 0, () => ({...move, sourceUrl:undefined})), null);
+    assert.equal(transferFallbackForResponse(result, false, 0, () => ({ answer: move.answer, sourceUrl: undefined })), null);
   }
   assert.equal(selectTransferFallback(false, () => move), move);
   assert.equal(selectTransferFallback(true, () => move), null);
-  assert.equal(selectTransferFallback(false, () => ({ ...move, sourceUrl: undefined })), null);
+  assert.equal(selectTransferFallback(false, () => ({ answer: move.answer, sourceUrl: undefined })), null);
 });
 
 test('grounded absence alone uses verified facts; preserve reasons, mixed answers and attribution', async () => {
@@ -667,6 +672,7 @@ test('grounded absence alone uses verified facts; preserve reasons, mixed answer
     [player, '이적 사유는 알려지지 않았습니다. 감독과 불화가 있었다는 보도도 있습니다.', 'rag'],
     ['노시환 이적 이유 알려줘', missing, 'rag', false],
   ] as const) {
+    const instructions: string[] = [], bodies: string[] = [];
     const h = harness(); let calls = 0;
     const logs: string[] = [];
     h.deps.loadPlayers = async () => ROSTER_PLAYERS;
@@ -678,11 +684,23 @@ test('grounded absence alone uses verified facts; preserve reasons, mixed answer
       const request = buildRagLlmRequest(question, evidence, q === team ? RAG_TEAM_SYSTEM_PROMPT : undefined, extras);
       const required = request.generationConfig.responseSchema?.required as readonly string[] | undefined;
       assert.equal(required?.includes('reasonFound') ?? false, q === player || q === team);
+      instructions.push(request.systemInstruction.parts[0].text);
+      bodies.push(request.contents[0].parts[0].text);
       if (q === team) assert.ok(required?.includes('correction'));
       return { text: JSON.stringify({status:'GROUNDED',answer,reasonFound}), inputTokens:12, outputTokens:3 };
     };
     h.deps.log = async e => {logs.push(`${e.matchPath}:${e.ragAttemptPath}:${e.ragDiscardReason}:${e.answer}`);};
     const r = await answerQuestion('test',q,h.deps);
+    const [instruction] = instructions, [data] = bodies;
+    if (q === player || q === team) {
+      assert.match(data, /확인된 이적 대상: 구자욱, 삼성 → SSG/);
+      assert.match(instruction, /reasonFound/);
+      assert.match(instruction, /수비 위치/);
+      assert.match(instruction, /재활/);
+    } else {
+      assert.doesNotMatch(data, /확인된 이적 대상:/);
+      assert.doesNotMatch(instruction, /reasonFound/);
+    }
     assert.equal(r.source,expected,`${q}: ${r.answer}`);
     if (expected === 'history_hold') {
       assert.match(r.answer,/삼성 → SSG.*2026-12-03/);
