@@ -193,6 +193,149 @@ function makeDeps(overrides: Partial<QaDeps> = {}): {
 }
 
 async function run(): Promise<void> {
+  {
+    const { deps } = makeDeps({
+      loadPlayers: async () => [{ ...MOON, team: "KIA" }],
+      searchRag: async () => [MOON_EVIDENCE],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "문보경 선수는 케이아이티에이 소속 내야수입니다." }), inputTokens: 1, outputTokens: 1 }),
+    });
+    const answer = await answerQuestion("u1", "문보경", deps);
+    assert.match(answer.answer, /KIA 소속/);
+    assert.doesNotMatch(answer.answer, /케이아이/);
+    assert.match(projectPlayerDescriptiveRow({ ...MOON_EVIDENCE, content: "빠른 타구를 안정적으로 잡아내는 수비가 강점이다." }), /잡아내는/);
+  }
+
+  // A player match must never open a search channel for personal allegations.
+  for (const topic of ["이혼했어?", "불륜 의혹 알려줘", "학교 폭력", "학폭", "음주 운전", "폭행 사건", "도박 논란", "여자친구", "사생활", "가정 폭력", "성추행", "학.폭 사실이야?",
+    "왜 국대 못 가", "영구 제명됐어?", "부인 누구야", "사고쳤어?", "사건 알려줘", "술 마시고 운전", "벌금 받았어?", "학창시절에 친구 때렸어?"]) {
+    let calls = 0;
+    const denied = async (): Promise<never> => { calls++; throw new Error("must refuse before retrieval"); };
+    const { deps } = makeDeps({ searchRag: denied, callRagLlm: denied, callLlm: denied, enableNewsRag: true, searchNewsRag: denied, callNewsRagLlm: denied });
+    const result = await answerQuestion("u1", `문보경 ${topic}`, deps);
+    assert.deepEqual([calls, result.source], [0, "blocked"], topic);
+  }
+  {
+    const unsafe = "사생활에 대한 의혹으로 폭행 사건에 연루되었다는 소문이 있습니다.";
+    const { deps } = makeDeps({
+      searchRag: async () => [MOON_EVIDENCE, { ...MOON_EVIDENCE, content: unsafe }],
+      callRagLlm: async (_, rows) => {
+        assert.ok(rows.every(row => !row.content.includes("폭행")));
+        return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: unsafe }), inputTokens: 1, outputTokens: 1 };
+      },
+    });
+    const result = await answerQuestion("u1", "문보경 무슨 일 있었어?", deps);
+    assert.equal(result.source, "unsure");
+    assert.doesNotMatch(result.answer, /폭행/);
+  }
+  for (const [name, question, team, position, expected] of [
+    ["원태인", "원태인", "삼성", "투수", /삼성.*투수/],
+    ["정해영", "정해영 알아?", "KIA", "투수", /KIA.*투수/],
+    ["이주헌", "이주헌 선수 지금 LG아니야?", "LG", "포수", /LG/],
+    ["디아즈", "디아즈는 삼성이야", "삼성", "야수", /삼성/],
+    ["정해영", "정해영 등번호 알려줘", "KIA", "투수", /7번/],
+    ["레이예스", "레이예스", "롯데", "외야수", /롯데.*외야수/],
+    ["세베리노", "세베리노", "두산", "야수", /두산.*야수/],
+    ["구자욱", "구자욱이 뭐야", "SSG", "외야수", /SSG.*외야수/],
+    ["이재현", "이재현은 몆번", "삼성", "내야수", /7번/],
+    ["박찬호", "박찬호는 삼성이야?", "두산", "내야수", /두산/],
+  ] as const) {
+    for (const rows of [[], [MOON_EVIDENCE]]) {
+      const { deps } = makeDeps({
+        loadPlayers: async () => [{ name, team, position, kboId: "55555", backNo: "7" }],
+        searchRag: async () => rows,
+        callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }),
+      });
+      const result = await answerQuestion("u1", question, deps);
+      assert.match(result.answer, expected, question);
+      assert.equal(result.sourceUrl, undefined);
+    }
+  }
+  {
+    const cause = "만화의 타조 꼬꼬를 닮아서 꼬꼬라는 별명이 붙었다.[4]";
+    const nearby = "경기 방송에서는 자막에 꼬꼬라고 쓰이는 경우가 많다.";
+    const project = (content: string) => projectPlayerDescriptiveRow({ ...MOON_EVIDENCE, content });
+    assert.match(project(cause), /타조/);
+    assert.doesNotMatch(project(cause), /[0-9]/);
+    assert.equal(project("지난 시즌 홈런을 30개나 때리며 활약하였다.[4]"), "");
+    assert.equal(project("기록에 따르면 [30]개의 홈런을 쳤다고 한다."), "");
+    for (const supported of [false, true]) {
+      let model = 0;
+      const { deps } = makeDeps({
+        searchRag: async () => [{ ...MOON_EVIDENCE, content: supported ? cause + " " + nearby : nearby }],
+        callRagLlm: async (_, rows) => {
+          model++;
+          assert.match(rows[0].content, /자막/);
+          if (!supported) return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+          assert.match(rows[0].content, /타조/);
+          return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "만화 속 타조 꼬꼬를 닮아서 붙은 별명입니다." }), inputTokens: 1, outputTokens: 1 };
+        },
+      });
+      const result = await answerQuestion("u1", "문보경은 왜 꼬꼬라고 불려", deps);
+      assert.deepEqual([result.source, model], supported ? ["rag", 1] : ["unsure", 1]);
+    }
+  }
+
+  for (const [claim, expected] of [["등번호는 7번입니다.", "rag"], ["등번호는 8번입니다.", "kbo_structured"],
+    ["등번호 7번으로 7홈런입니다.", "kbo_structured"], ["7번 타자입니다.", "kbo_structured"]] as const) {
+    const { deps } = makeDeps({ loadPlayers: async () => [{ ...MOON, team: "LG", backNo: "7" }],
+      searchRag: async () => [MOON_EVIDENCE],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: claim }), inputTokens: 1, outputTokens: 1 }) });
+    const result = await answerQuestion("u1", "문보경 알아?", deps);
+    assert.equal(result.source, expected, claim);
+    assert.match(result.answer, expected === "rag" ? /7번/ : /LG/);
+  }
+  for (const [question, content, clue] of [
+    ["문보경 왜 문학 차은우야", "다른 별명을 인터뷰에서 밝혔다. 별명이 따로 있다. 문학 차은우 - 2024 시즌부터 외모로 화제를 모았다. 그래서 팬들이 문학 차은우라 부른다. 20홈런을 쳤다.", /외모/],
+    ["문보경 왜 택쪽이라고 불러", "하는 행동이 금쪽이 같다면서 택쪽이라고도 불린다.", /금쪽이/],
+    ["문보경 별명이 왜 꼬부기였어", "친구들이 꼬부기라고 불렀다. 친구들은 그 캐릭터를 닮았다고 했다.", /캐릭터/],
+    ["문보경 왜 호야라고 불려", "별명은 호야. 동료 선수가 지어 준 별명이라고 한다.", /동료/],
+    ["문보경 빠또가 왜 별명이야", "학창 시절에는 빠른 또라이, 줄여서 빠또가 별명이었다고 한다.", /빠른/],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async (_, rows) => { seen = rows[0].content; return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }; } });
+    const result = await answerQuestion("u1", question, deps);
+    assert.match(seen, clue, question);
+    assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
+    assert.equal(result.source, "unsure");
+  }
+  // Full pipeline: late single-player search, not a larger phrase allowlist.
+  for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
+    let searches = 0;
+    let generic = 0;
+    const { deps, logs } = makeDeps({
+      searchRag: async (candidate) => {
+        searches++;
+        assert.equal(candidate.entityId, MOON.kboId);
+        return [MOON_EVIDENCE];
+      },
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "문보경 선수는 LG 트윈스 소속 내야수입니다." }), inputTokens: 1, outputTokens: 1 }),
+      callLlm: async () => { generic++; throw new Error("unexpected generic fallback"); },
+    });
+    const result = await answerQuestion("u1", question, deps);
+    assert.deepEqual([searches, generic, result.source, logs.length], [1, 0, "rag", 1], question);
+  }
+  for (const question of ["문보경 실책 수", "문보경 홈런 몇 개", "문보경 타율", "문보경과 구자욱 비교", "양현종", "문보경 햄스트링 다 나았어?", "문보경 재계약 할것같아?", "문보경 재계약 가능성 알려줘", "문보경 햄스트링 상태 알려줘"]) {
+    let searches = 0;
+    const { deps } = makeDeps({
+      searchRag: async () => { searches++; return [MOON_EVIDENCE]; },
+      callRagLlm: async () => { throw new Error("unexpected wiki"); },
+    });
+    const result = await answerQuestion("u1", question, deps);
+    assert.equal(searches, 0, question);
+    if (/햄스트링|재계약/.test(question)) assert.equal(result.source, "unsure", question);
+  }
+  for (const evidence of [[], [{ ...MOON_EVIDENCE, content: "2022년 30홈런 100타점" }]]) {
+    let generic = 0;
+    const { deps } = makeDeps({
+      searchRag: async () => evidence,
+      callRagLlm: async () => { throw new Error("no usable evidence"); },
+      callLlm: async () => { generic++; throw new Error("no speculation"); },
+    });
+    const result = await answerQuestion("u1", "문보경 잘해?", deps);
+    assert.deepEqual([result.source, result.answer, generic], ["unsure", RAG_NEUTRAL_HOLD, 0]);
+  }
+
   // ── 0. 대상 목록 계약 ────────────────────────────────────────────────────
   assert.equal(S2B_TARGET_PLAYERS.length, 16, "S2b 슬라이스는 소수(10~20명) 대상이어야 한다");
   assert.ok(S2B_TARGET_PLAYERS.some((player) => player.kboId === MOON.kboId), "문보경(69102)은 데모 기준점이라 필수다");

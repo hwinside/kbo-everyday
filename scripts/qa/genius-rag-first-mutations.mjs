@@ -450,8 +450,8 @@ const MUTATIONS = [
   {
     name: "r22 generic 정의 대상 미전달 — 후속 지표·인용 의미를 잃는다",
     file: PIPELINE,
-    from: "rosterBlock, statNumericGuard && !statDefinition && !reportedTermUsage, statDefinition ?? undefined)",
-    to: "rosterBlock, statNumericGuard && !statDefinition && !reportedTermUsage, undefined)",
+    from: "genericRoster, statNumericGuard && !statDefinition && !reportedTermUsage, statDefinition ?? undefined)",
+    to: "genericRoster, statNumericGuard && !statDefinition && !reportedTermUsage, undefined)",
     smoke: "scripts/qa/genius-stat-definition-smoke.ts",
   },
   {
@@ -464,8 +464,8 @@ const MUTATIONS = [
   {
     name: "r18 정의 fallback을 RECORD 분류기로 복귀 — 빈 검색 4턴이 정의답을 잃는다",
     file: PIPELINE,
-    from: "rosterBlock, statNumericGuard && !statDefinition && !reportedTermUsage, statDefinition ?? undefined)",
-    to: "rosterBlock, statNumericGuard && !reportedTermUsage, statDefinition ?? undefined)",
+    from: "genericRoster, statNumericGuard && !statDefinition && !reportedTermUsage, statDefinition ?? undefined)",
+    to: "genericRoster, statNumericGuard && !reportedTermUsage, statDefinition ?? undefined)",
     smoke: "scripts/qa/genius-stat-definition-smoke.ts",
   },
   {
