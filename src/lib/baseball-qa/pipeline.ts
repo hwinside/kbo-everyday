@@ -138,6 +138,14 @@ import {
   composeTeamPairAnswer,
   composeTeamRecordAnswer,
   composeTeamRecordProvenance,
+  resolveTeamMetricRank,
+  rankedTeamMetrics,
+  hasClearTeamRankScope,
+  conflictingTeamMetricRank,
+  TEAM_SEASON_NOTICE,
+  TEAM_RANK_SCOPE_HOLD,
+  LEAGUE_RANK_NOTICE,
+  leagueRankLabel,
   isTeamPairMetric,
   isTeamScoreQuestion,
   kstSeasonOf,
@@ -2552,6 +2560,11 @@ function isTeamNumericQuestion(normalized: string, tokens: string[], hasStat: bo
   //   반면 `삼성 홈런 잘 치는 팀이야?` 처럼 **지표어 + 서술**은 수치 질문이 아니므로
   //   서술 예외는 그대로 둔다 — 순서만 바꿔 스코어만 앞으로 빼낸다.
   if (isTeamScoreQuestion(normalized)) return true;
+  // A conditional outcome (e.g. roster changes) belongs to the scenario handler,
+  // not the observed standings. An explicit reset still asks about actual results.
+  if (/(?:면|경우|가정).*(?:몇\s*(?:위|등)|순위|랭킹)/.test(normalized)
+    && /선수|복귀|영입|이적|트레이드|돌아오|데려오|빠지|빠진|없으면/.test(normalized)
+    && !/가정\s*(?:말고|아니라|빼고)/.test(normalized)) return false;
   // 서술·평가형은 먼저 뺀다 — `삼성 홈런 잘 치는 팀이야?` 는 숫자를 물은 게 아니다.
   if (TEAM_DESCRIPTIVE_ASK.test(normalized)) return false;
   // 조회 규칙 그대로. `unserved`(우승 횟수·상대전적)도 포함한다 — 답할 수 없는 값이지만
@@ -6625,7 +6638,10 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     if (operationAnswer) return settleThroughDurableBoundary(operationAnswer, operationAnswer.answer, { userId, question, questionNorm, remaining, deps });
     // Preserve supported AVG/career answers; unsupported league rankings get
     // honest navigation, not a scalar value or ungrounded generated winner.
-    const guide = !mentionsAnyRosterName(question, players) && resolveCareerMetricIntent(question) === null
+    // “라이온즈 도루 순위 몇 위야” asks for the club's position, not a list of players.
+    const clubPosition = baseRoute === "team_record" && /몇\s*(?:위|등)/.test(question)
+      && !/선수|타자|투수|누구/.test(question);
+    const guide = !clubPosition && !mentionsAnyRosterName(question, players) && resolveCareerMetricIntent(question) === null
       ? leaderboardGuide(question) : null;
     if (guide) return settleThroughDurableBoundary(
       { ...guide, source: "scope_guide" }, guide.answer,
@@ -6812,7 +6828,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     }
   }
 
-  // 선수 기록과 **같은 계약**으로 답한다 — 조회한 원값 그대로, 계산·추정 없음,
+  // 팀 지표 순위만 10구단 표시값으로 비교한다. 나머지는 조회한 원값 그대로,
   // 없으면 답하지 않음, LLM 미경유. 조회 실패는 static 폴백 없이 fail-close 한다.
   if (route === "team_record") {
     const settleTeam = async (answer: string, matchPath: MatchPath): Promise<QaResult> => {
@@ -6823,13 +6839,17 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     // existing temporal scanner instead of introducing a second year grammar.
     const temporal = scanTemporalRefs(question);
     const currentSeason = kstSeasonOf(deps.now ? deps.now() : Date.now());
+    const intent = resolveTeamRecordIntent(question);
+    const isRank = intent.kind === "query" && intent.metrics.includes("ranking");
+    const metricRank = isRank && intent.metrics.some(m => TEAM_METRICS[m].source !== "standings");
     if (temporal.refTotal > 1 || temporal.pastDelta !== null
       || (temporal.explicitYear !== null && temporal.explicitYear !== currentSeason)
-      || temporal.recentRange || temporal.rangeMarker || temporal.seriesWord
+      || (isRank && /내년|내후년|다음\s*(?:해|시즌)|전년도|지난\s*시즌/.test(question))
+      || (!metricRank && (temporal.recentRange || temporal.rangeMarker)) || temporal.seriesWord
       || temporal.careerWord || temporal.debutScope !== "none") {
-      return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+      if (!isRank) return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+      return settleTeam(temporal.pastDelta === 1 ? "지난 시즌 팀 순위는 확인할 자료가 없습니다." : TEAM_RANK_SCOPE_HOLD, "history_hold");
     }
-    const intent = resolveTeamRecordIntent(question);
     const canonicalTeam = resolveMentionedTeam(question);
     // ── 두 구단 질문 (2026-08-16 삼순 NO-GO 반영) ──────────────────────────────
     //
@@ -6841,6 +6861,18 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     // 단일 구단과 같은 계약: 원값 그대로 · 한 팀이라도 없으면 통째로 fail-close · LLM 미경유.
     // 3개 이상은 열지 않는다(폐쇄집합 2 고정) — 열거 대상이 늘면 질문 의도가 모호해진다.
     const mentionedTeams = mentionedTeamCanonicals(question);
+    let leagueNotice = "";
+    let discloseSeason = false;
+    if (isRank) {
+      const aliases = TEAM_ALIASES.filter(team => mentionedTeams.includes(team.canonical))
+        .flatMap(team => [...team.shorts, ...team.nicks]);
+      if (!hasClearTeamRankScope(question, intent.metrics, aliases, currentSeason)) {
+        if (metricRank) {
+          if (conflictingTeamMetricRank(question, intent.metrics, aliases)) return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
+          discloseSeason = true;
+        } else leagueNotice = LEAGUE_RANK_NOTICE;
+      }
+    }
     if (mentionedTeams.length === 2 && (intent.kind === "query" && intent.metric === "record" || /상대\s*전적|맞대결\s*전적/.test(question))) {
       return settleTeam(`${mentionedTeams[0]}와 ${mentionedTeams[1]}의 상대전적을 물으셨습니다. 현재 봇의 기록 조회에는 두 팀의 맞대결 집계가 연결되어 있지 않아 수치를 확인하지 못했습니다. 각 구단 페이지의 상대전적에서 확인할 수 있으며, 한 구단의 전체 시즌 전적으로 대신 답하지 않겠습니다.`, "scope_guide");
     }
@@ -6884,7 +6916,11 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
         pairRecords,
         teamIdOfCanonical,
       );
-      if (pair.kind === "ok") return settleTeam(composeTeamPairAnswer(pair) + composeTeamRecordProvenance([intent.metric], pairStandings, pairRecords), "kbo_structured");
+      if (pair.kind === "ok") {
+        const labeled = intent.metric === "ranking" ? { ...pair, label: leagueRankLabel(pairStandings.season) } : pair;
+        return settleTeam(composeTeamPairAnswer(labeled) + leagueNotice
+          + composeTeamRecordProvenance([intent.metric], pairStandings, pairRecords), "kbo_structured");
+      }
       return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
     }
     // 지표를 못 잊거나(우승 횟수·상대전적 등 미서빙 값) 구단을 하나로 특정하지 못하면
@@ -6914,23 +6950,39 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       //   수치를 다시 답하려면 tier2 가 아니라 구조화 정본을 붙여야 한다.
       return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
     }
+    const ranked = rankedTeamMetrics(question, intent.metrics);
     let standings: Awaited<ReturnType<TeamRecordFetchers["fetchStandings"]>>;
     let records: Awaited<ReturnType<TeamRecordFetchers["fetchTeamRecords"]>>;
     try {
       [standings, records] = await Promise.all([
-        deps.fetchTeamRecord.fetchStandings(),
+        ranked.length ? { rows: [] } : deps.fetchTeamRecord.fetchStandings(),
         deps.fetchTeamRecord.fetchTeamRecords(),
       ]);
     } catch {
       // 조회 실패를 "기록 없음"으로 둔갓하지 않는다 — 재시도 가능한 실패다.
       return settleTeam(SYSTEM_ERROR_ANSWER, "error");
     }
+    if (ranked.length) {
+      if (ranked.length + 1 !== intent.metrics.length) return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
+      const now = (deps.now ?? Date.now)();
+      const answers: string[] = [];
+      for (const metric of ranked) {
+        const result = resolveTeamMetricRank(metric, canonicalTeam, records, TEAM_ALIASES, now);
+        if (result.kind !== "ok") return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
+        answers.push(composeTeamRecordAnswer(result));
+      }
+      const listed = answers.join("\n");
+      const answer = discloseSeason ? `${records.season} 시즌 전체 기준, ${listed} ${TEAM_SEASON_NOTICE}` : listed;
+      return settleTeam(answer + composeTeamRecordProvenance(ranked, standings, records), "kbo_structured");
+    }
     const outcomes = intent.metrics.map((metric) => ({
       metric, outcome: resolveTeamRecord(metric, canonicalTeam, standings.rows, records, teamIdOfCanonical),
     }));
     if (outcomes.some(({ outcome }) => outcome.kind === "ok")) {
       const answer = outcomes.map(({ metric, outcome }) => outcome.kind === "ok"
-        ? composeTeamRecordAnswer(outcome)
+        ? metric === "ranking"
+          ? `${canonicalTeam}의 ${leagueRankLabel(standings.season)}는 ${outcome.value}입니다.${leagueNotice}`
+          : composeTeamRecordAnswer(outcome)
         : `${canonicalTeam} ${TEAM_METRICS[metric].label} 자료는 확인하지 못했습니다.`).join("\n");
       const answeredMetrics = outcomes.filter(({ outcome }) => outcome.kind === "ok").map(({ metric }) => metric);
       return settleTeam(answer + composeTeamRecordProvenance(answeredMetrics, standings, records), "kbo_structured");
