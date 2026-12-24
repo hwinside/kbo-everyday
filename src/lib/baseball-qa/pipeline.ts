@@ -5169,7 +5169,9 @@ async function answerPlayerDescriptiveQuestion(
   candidate: RagPlayerCandidate,
   remaining: number,
   deps: QaDeps,
-  extras: RagLlmExtras = {},
+  extras: RagLlmExtras,
+  numericQuestion: boolean,
+  verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
 ): Promise<QaResult | null> {
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
@@ -5280,15 +5282,19 @@ async function answerPlayerDescriptiveQuestion(
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다(toneCompliant 와 같은 축).
     // 선수 문서 답변 검증 실패는 질문 이해 실패가 아니다. 재생·로그·즉시 응답을 맞춘다.
-    const answer = renderRagHold(validated);
     const observation = ragObservation("player", question, validated);
-    if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({ answer, source: "unsure", ...observation }, llm));
+    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
+      ? selectTransferFallback(numericQuestion || observation.ragQuestionNumericCount !== 0, verifiedTransfer) : null;
+    const answer = fallback?.answer ?? renderRagHold(validated);
+    const matchPath: MatchPath = fallback ? "history_hold" : "unsure";
+    const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
+    if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({ answer, source: matchPath, ...attribution, ...observation }, llm));
     // 검증 탈락해도 이미 소비한 토큰과 폐기 사유를 남긴다.
     await deps.log({
-      userId, question, questionNorm, matchPath: "unsure", answer,
+      userId, question, questionNorm, matchPath, answer,
       inputTokens: llm.inputTokens ?? null, outputTokens: llm.outputTokens ?? null, ...observation,
     });
-    return { status: 200, answer, source: "unsure", remaining };
+    return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
   const answer = composeRagAnswer(validated.answer, evidence[0]);
   // 본문에는 표시명만 들어간다. 링크는 payload 로 실어 클라가 그 문구에 앵커를 씌운다.
@@ -5652,6 +5658,15 @@ async function buildLiveTeamBlockForCandidate(
   }
 }
 
+export function selectTransferFallback(
+  numericQuestion: boolean,
+  verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
+) {
+  if (numericQuestion) return null;
+  const known = verifiedTransfer?.();
+  return known?.sourceUrl ? known : null;
+}
+
 async function answerTeamRagQuestion(
   userId: string,
   question: string,
@@ -5666,6 +5681,7 @@ async function answerTeamRagQuestion(
    */
   numericQuestion: boolean,
   extras: RagLlmExtras = {},
+  verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
 ): Promise<QaResult | null> {
   if (!deps.enableTeamRag || !deps.searchRag || !deps.callTeamRagLlm) return null;
 
@@ -5759,19 +5775,25 @@ async function answerTeamRagQuestion(
     // ⚠️ 비수치 실패는 `BLOCKED_ANSWER` 가 아니다 (삼순 2026-08-08 ①). 유저는 구단을
     //   정확히 물었고 우리가 근거로 답을 못 만든 것이다 — "야구 이야기만 답할 수 있어요" 는
     //   질문을 탓하는 말이다.
-    const answer = numericQuestion ? TEAM_STAT_HOLD_ANSWER : renderRagHold(validated);
-    const matchPath: MatchPath = numericQuestion ? "history_hold" : "unsure";
+    // Keep grounded answers and all validation failures intact. Only an explicit
+    // lack of evidence may use a separately sourced, verified move.
+    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
+      ? selectTransferFallback(numericQuestion, verifiedTransfer) : null;
+    const answer = fallback?.answer ?? (numericQuestion ? TEAM_STAT_HOLD_ANSWER : renderRagHold(validated));
+    const matchPath: MatchPath = numericQuestion || fallback ? "history_hold" : "unsure";
+    const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
+
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다.
     if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
-      answer, source: matchPath, ...ragObservation("team", question, validated),
+      answer, source: matchPath, ...attribution, ...ragObservation("team", question, validated),
     }, llm));
     await deps.log({
       userId, question, questionNorm, matchPath, answer,
       inputTokens: llm.inputTokens, outputTokens: llm.outputTokens,
       ...ragObservation("team", question, validated),
     });
-    return { status: 200, answer, source: matchPath, remaining };
+    return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
   const answer = composeRagAnswer(validated.answer, evidence[0]);
   const sourceUrl = displayProvenanceOf(evidence[0])?.url;
@@ -7455,6 +7477,12 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     return answerNewsRagQuestion(userId, question, questionNorm, newsRagCandidate, remaining, deps);
   }
 
+  const reason = injuryPlayer && transferReasonKind(question, injuryPlayer, recordIntent.kind, !!statDefinition);
+  const verifiedTransfer = () => {
+    if (!injuryPlayer || !reason) return null;
+    const player = players.find(p => p.kboId === injuryPlayer.entityId);
+    return player ? transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question), reason) : null;
+  };
   const teamRagCandidate =
     deps.enableTeamRag && !enabledPlayerCandidate && route !== "baseball_rule_term"
       ? resolveRagTeamCandidate(question)
@@ -7483,6 +7511,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
         liveTeamBlock: liveTeamBlock ?? undefined,
         evidenceTime: { currentSeason: kstSeasonOf(teamNowMs), nowMs: teamNowMs },
       },
+      verifiedTransfer,
     );
     if (teamAnswer) return teamAnswer;
   }
@@ -7554,7 +7583,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     if (deps.enablePlayerRag && deps.searchRag && deps.callRagLlm) {
       const descriptive = await answerPlayerDescriptiveQuestion(
         userId, question, questionNorm, playerCandidate, remaining, deps,
-        { context: context ?? undefined, rosterBlock },
+        { context: context ?? undefined, rosterBlock }, statNumericGuard, verifiedTransfer,
       );
       // null = 근거 0건 양보 — generic LLM(roster 블록·직전 턴·숫자 계약 보유)으로 내려간다.
       if (descriptive) return descriptive;
@@ -7566,10 +7595,8 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   }
 
   // Only after news, team and player documents yield. A roster alone cannot establish motive.
-  const reason = injuryPlayer && transferReasonKind(question, injuryPlayer, recordIntent.kind, !!statDefinition);
   if (injuryPlayer && reason) {
-    const player = players.find(p => p.kboId === injuryPlayer.entityId);
-    const known = player && transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question), reason);
+    const known = verifiedTransfer();
     const answer = known?.answer ?? "현재 소속만으로는 이적이나 계약이 실제로 있었는지, 왜 그런 결정을 했는지 확인할 수 없어요. 해당 시점의 구단 발표로 사실을, 선수나 구단의 인터뷰로 이유를 확인해 주세요.";
     await deps.log({ userId, question, questionNorm, matchPath: "history_hold", answer, inputTokens: null, outputTokens: null });
     return { status: 200, answer, source: "history_hold", remaining, ...(known ? { sourceUrl: known.sourceUrl } : {}) };
