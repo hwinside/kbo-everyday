@@ -121,6 +121,7 @@ function runnerPageHtml(rows: FixRow[], page: number, lastPage: number): string 
 // ─────────────────────────────────────────────────────────────────────────────
 const SCENARIOS = [
   "batter-live",
+  "batter-hra-page-failed",
   "batter-full-live",
   "batter-basic1-noid",
   "batter-basic1-dup",
@@ -307,7 +308,7 @@ async function runScenario(scenario: Scenario): Promise<void> {
   // ── 시나리오별 결손 주입 ──
   const noid = (rows: FixRow[], victim: string): FixRow[] =>
     rows.map((r) => (r.id === victim ? { ...r, id: null } : r));
-  let b1Counting = countingRows;
+  let b1Counting = [...countingRows, fillerQ];
   let runnerPagesServed = runnerPages;
   let b2Served = basic2Rows;
   let pitcherServed2 = pitcherHalf2;
@@ -343,7 +344,15 @@ async function runScenario(scenario: Scenario): Promise<void> {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("HitterBasic/Basic1.aspx")) {
       const sort = new URL(url).searchParams.get("sort") ?? "";
-      return new Response(tableHtml(rateSorts.has(sort) ? rateServed : b1Counting, 16), { status: 200 });
+      // fillerQ는 누적 기록에는 있지만 비율 지표 첫 30명에서는 모두 빠진다.
+      if (sort === "HRA_RT") {
+        const page = init?.method === "POST" ? 2 : 1;
+        if (page === 2 && scenario === "batter-hra-page-failed") return new Response(null, { status: 503 });
+        const rows = page === 1 ? rateServed.slice(0, 30) : rateServed.slice(30);
+        const html = runnerPageHtml([], page, 2).replace("<tbody></tbody>", tableBody(rows, 16));
+        return new Response(html, { headers: { "set-cookie": "ASP.NET_SessionId=fixture; path=/" } });
+      }
+      return new Response(tableHtml(rateSorts.has(sort) ? rateServed.slice(0, 30) : b1Counting, 16), { status: 200 });
     }
     if (url.includes("HitterBasic/Basic2.aspx")) {
       return new Response(tableHtml(b2Served, 12), { status: 200 });
@@ -415,6 +424,8 @@ async function runScenario(scenario: Scenario): Promise<void> {
     // Basic 반대쌍 — 원본 행 자체가 안 섞였는가.
     assert.equal(Number(a!.hits), 21, `idA hits=${a!.hits}`);
     assert.equal(Number(b!.hits), 4, `idB hits=${b!.hits}`);
+    assert.equal(json.stats.find((r) => r.kboId === fillerQ.id)?.qualifiedRate, 1, "타율 31위 규정타석 누락");
+    assert.equal(json.stats.filter((r) => r.qualifiedRate === 1).length, 31);
     // qualifiedRate 반대쌍 — 키가 identity 로 유지되는가.
     assert.equal(a!.qualifiedRate, 1, "idA 는 비율 정렬 페이지에 있어 규정타석");
     assert.equal(b!.qualifiedRate, 0, "idB 는 비율 정렬 페이지에 없어 미충족");
