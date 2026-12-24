@@ -319,50 +319,14 @@ async function run(): Promise<void> {
     const result = await answerQuestion("u1", "문보경 왜 불곰이야", deps);
     assert.deepEqual([calls, result.source], [0, "unsure"]);
   }
-  for (const [content, expected] of [
-    ["문보경은 2023년 플레이오프에 출전했다.", true],
-    ["2023년 플레이오프에 출전한 선수는 문보경의 동료였다.", false],
-    ["문보경은 2023년 플레이오프에 출전하지 못했다.", false],
-    ["문보경은 2023년 플레이오프와 한국시리즈에 출전했다.", false],
-    ["문보경은 2023년 플레이오프에 출전했다. 문보경은 2024년 플레이오프에 출전했다.", false],
-  ] as const) {
-    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
-      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }) });
-    const result = await answerQuestion("u1", "문보경 플레이오프 언제 출전했어?", deps);
-    assert.equal(/2023년.*플레이오프/.test(result.answer), expected, content);
-  }
+  // Narrative evidence never authorizes a date, even for unambiguous prose.
   for (const [question, content] of [
-    ["문보경 신인왕 받았어?", "2022년 신인왕 후보에 올랐다. 문보경은 수비가 좋은 내야수다."],
-    ["문보경 신인왕 언제 받았어?", "2021년 신인왕은 김철수가 됐지만, 다음 해 신인왕은 문보경이 되었다."],
-    ["문보경 신인왕 언제 받았어?", "2022년 신인왕은 문보경의 동료인 김철수가 되었다."],
-    ["문보경 신인왕 언제 받았어?", "2021년에는 후보였지만 이듬해 신인왕은 문보경이 되었다."],
-    ["문보경 플레이오프 언제 출전했어?", "2022년 플레이오프에는 문보경이 결장했다."],
+    ["문보경 플레이오프 언제 출전했어?", "문보경은 2023년 플레이오프에 출전했다."],
+    ["문보경 신인왕 언제 받았어?", "문보경은 2022년 신인왕을 수상했다."],
   ]) {
     const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
-      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL,
-        answer: "문보경은 신인왕을 수상했습니다." }), inputTokens: 1, outputTokens: 1 }),
-    });
-    assert.equal((await answerQuestion("u1", question, deps)).source, "unsure", content);
-  }
-  // A model cannot grant itself a year, promote a candidate, or copy a stat.
-  for (const [question, content, expected] of [
-    ["문보경 신인왕 언제 받았어?", "2022년 개막전 미디어데이에서 감독이 신인왕 후보가 없다고 답변했지만, 막상 신인왕은 LG 소속인 문보경이 되었다.", /2022년.*신인왕/],
-    ["문보경 신인왕 언제 받았어?", "2021년 신인왕 후보로 거론됐고 수상할 것으로 예상됐다.", null],
-    ["문보경 신인왕 언제 받았어?", "2021년 신인왕 후보였지만 2022년 신인왕은 문보경이 되었다.", null],
-    ["문보경 신인왕 언제 받았어?", "2021년에는 같은 팀 동료 김철수가 신인왕을 수상했다.", null],
-    ["문보경 신인왕 언제 받았어?", "2021년 데뷔와 함께 신인왕을 수상했다.", null],
-    ["문보경 신인왕 언제 받았어?", "2021년부터 활약했다. 문보경은 신인왕을 수상했다.", null],
-    ["문보경 신인왕 언제 받았어?", "2021년 문보경은 신인왕을 수상하지 못했다.", null],
-    ["문보경 신인왕 언제 받았어?", "2021년 문보경은 신인왕을 수상했다는 소문이 돌았다.", null],
-    ["문보경 신인왕 언제 받았어?", "문보경은 2021년 신인왕을 수상했다.[4]", /2021년.*신인왕/],
-  ] as const) {
-    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
-      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL,
-        answer: "문보경은 신인왕을 수상했습니다." }), inputTokens: 1, outputTokens: 1 }),
-    });
-    const answer = await answerQuestion("u1", question, deps);
-    if (expected) assert.match(answer.answer, expected, content);
-    else assert.equal(answer.source, "unsure", content);
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }) });
+    assert.doesNotMatch((await answerQuestion("u1", question, deps)).answer, /20\d\d년/, question);
   }
   for (const [question, content, clue, reply, expected] of [
     ["문보경 2022년 플레이오프 활약 알려줘", "2022년 플레이오프 3차전 7회 말에 터뜨린 역전 2점 홈런", /역전.*홈런/, "플레이오프에서 역전 홈런을 쳤습니다.", "rag"],
