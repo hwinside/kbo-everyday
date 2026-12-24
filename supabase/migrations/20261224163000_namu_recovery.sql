@@ -1,7 +1,7 @@
 -- Opt-in only: no change to the existing loader or completion function.
 -- One source lock covers baseline validation, backup, staging and completion.
 BEGIN;
-CREATE TABLE public.genius_namu_backups (
+CREATE TABLE IF NOT EXISTS public.genius_namu_backups (
   backup_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   source_key text NOT NULL,
   installed_generation bigint NOT NULL,
@@ -16,7 +16,7 @@ ALTER TABLE public.genius_namu_backups ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.genius_namu_backups FROM PUBLIC, anon, authenticated, service_role;
 
 -- p_rows is the full ordered, previously verified snapshot, not a partial fetch.
-CREATE FUNCTION public.swap_namu_player(
+CREATE OR REPLACE FUNCTION public.swap_namu_player(
   p_key text, p_base bigint, p_old_hash text, p_old_count integer,
   p_hash text, p_count integer, p_rows jsonb
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER
@@ -77,7 +77,7 @@ $$;
 REVOKE ALL ON FUNCTION public.swap_namu_player(text,bigint,text,integer,text,integer,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.swap_namu_player(text,bigint,text,integer,text,integer,jsonb) TO service_role;
 
-CREATE FUNCTION public.restore_namu_player(p_backup uuid) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+CREATE OR REPLACE FUNCTION public.restore_namu_player(p_backup uuid) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp SET timezone = 'UTC' AS $$
 DECLARE
   b public.genius_namu_backups%ROWTYPE;

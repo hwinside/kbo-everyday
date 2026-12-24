@@ -143,6 +143,8 @@ def replay():
         )
         sql("drop trigger stop_swap on genius_rag_chunks; drop function fail_delete();")
         bid = sql(swap(f))
+        # Redeployment must preserve the live backup, grants and restore path.
+        sql(migration.read_text())
         active = snapshot()
         assert active != original
         a = [r for r in json.loads(active) if r["source_key"] == key]
