@@ -33,6 +33,36 @@ async function main() {
   const data = { batting, pitching, season: 2026, fetchedAt: new Date(now - 1000).toISOString() };
   const rank = async (q: string, records: TeamRecordsPayload = data) =>
     (await ask(q, [row, { ...row, teamId: teamIdOfCanonical("SSG")!, teamName: "SSG", ranking: 6 }], undefined, records)).result;
+  const hold = async (q: string, records = data as TeamRecordsPayload) => {
+    const result = await rank(q, records);
+    assert.ok(["history_hold", "scope_guide", "stat_clarify"].includes(result.source), `${q}: ${result.source} ${result.answer}`);
+    assert.doesNotMatch(result.answer, /\d+위|앱 순위표|앱 팀기록/, q);
+  };
+  for (const scope of ["지난달", "5월", "홈에서", "원정", "불펜", "선발", "좌완 상대", "후반기", "주말", "야간", "득점권", "만루", "최근 10경기", "개막 이후 3주", "1회부터", "낯선조건"]) {
+    await hold(`LG ${scope} 팀 홈런 순위`);
+    await hold(`SSG ${scope} 팀 평균자책점 몇 위`);
+  }
+  for (const metric of ["피홈런", "피안타", "실책", "볼넷", "출루율", "장타율", "실점", "다승", "승률", "홀드", "득점권 타율", "홈런 허용", "도루 저지율", "순장타율", "수비율", "최소 실점", "희생번트", "알수없는지표"]) {
+    await hold(`SSG 팀 ${metric} 순위`);
+    await hold(`LG 팀 ${metric} 몇 등`);
+  }
+  await hold("LG 팀 홈런 순위와 승률");
+  await hold("LG 리그 순위와 팀 홈런 순위");
+  await hold("SSG 올해 승수와 팀 방어율 몇 위");
+  await hold("LG 불펜 팀 평균자책점 몇 위");
+  for (const club of ["LG", "두산", "KT", "SSG", "NC", "KIA", "롯데", "삼성", "한화", "키움"]) {
+    const answer = await rank(`${club} 팀 방어율 몇 등이야`);
+    assert.match(answer.answer, /팀 평균자책점은 10개 구단 중 \d+위/, club);
+    await hold(`${club} 홈에서 팀 방어율 몇 등이야`);
+    await hold(`${club} 팀 피홈런 순위`);
+  }
+  await hold("LG와 두산 팀 실책 순위");
+  await hold("LG 팀 타율 순위", { ...data, batting: batting.map((r,i) => ({ ...r, avg:i === 9 ? 1.01 : 0.25 })) });
+  assert.match((await rank("SSG 팀 방어율 몇 등이야")).answer, /5위\(5.16\)/);
+  assert.match((await rank("LG 오늘 기준 팀 홈런 몇 위야?")).answer, /공동 3위/);
+  assert.match((await rank("LG 지금 몇 위")).answer, /LG 순위는 1위/);
+  assert.match((await rank("LG 팀 WHIP 순위", { ...data, pitching: pitching.map((r,i) => ({ ...r, whip: 1+i/10 })) })).answer, /중 1위\(1\)/);
+  assert.match((await rank("SSG 팀 평균자책점 순위", { ...data, fetchedAt:new Date(now-3600000).toISOString() })).answer, /5위\(5.16\)/);
   for (const [q, expected] of [["LG 홈런 몇 위", "LG 팀 홈런은 10개 구단 중 공동 3위(12개)입니다."],
     ["SSG 팀 평균자책점 순위", "SSG 팀 평균자책점은 10개 구단 중 5위(5.16)입니다."]]) {
     const result = await rank(q);
@@ -47,7 +77,7 @@ async function main() {
     ...[null, "", -1, 1.3, "NaN", false].map(hr => [...batting.slice(0, 9), { ...batting[9], hr }])]) {
     assert.equal((await rank("LG 홈런 몇 위", { ...data, batting: bad })).source, "history_hold");
   }
-  for (const overrides of [{ season: 2025 }, { fetchedAt: undefined }, { fetchedAt: new Date(now - 3600000).toISOString() }]) {
+  for (const overrides of [{ season: 2025 }, { fetchedAt: undefined }, { fetchedAt: new Date(now - 3600001).toISOString() }, { fetchedAt: new Date(now + 1).toISOString() }]) {
     assert.equal((await rank("SSG 팀 평균자책점 순위", { ...data, ...overrides })).source, "history_hold");
   }
   assert.match((await rank("LG 순위")).answer, /LG 순위는 1위/);

@@ -140,6 +140,7 @@ import {
   composeTeamRecordProvenance,
   resolveTeamMetricRank,
   rankedTeamMetrics,
+  supportsTeamRankScope,
   isTeamPairMetric,
   isTeamScoreQuestion,
   kstSeasonOf,
@@ -6843,6 +6844,13 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     // 단일 구단과 같은 계약: 원값 그대로 · 한 팀이라도 없으면 통째로 fail-close · LLM 미경유.
     // 3개 이상은 열지 않는다(폐쇄집합 2 고정) — 열거 대상이 늘면 질문 의도가 모호해진다.
     const mentionedTeams = mentionedTeamCanonicals(question);
+    if (intent.kind === "query" && intent.metrics.includes("ranking")) {
+      const aliases = TEAM_ALIASES.filter(team => mentionedTeams.includes(team.canonical))
+        .flatMap(team => [...team.shorts, ...team.nicks]);
+      if (!supportsTeamRankScope(question, intent.metrics, aliases, currentSeason)) {
+        return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+      }
+    }
     if (mentionedTeams.length === 2 && (intent.kind === "query" && intent.metric === "record" || /상대\s*전적|맞대결\s*전적/.test(question))) {
       return settleTeam(`${mentionedTeams[0]}와 ${mentionedTeams[1]}의 상대전적을 물으셨습니다. 현재 봇의 기록 조회에는 두 팀의 맞대결 집계가 연결되어 있지 않아 수치를 확인하지 못했습니다. 각 구단 페이지의 상대전적에서 확인할 수 있으며, 한 구단의 전체 시즌 전적으로 대신 답하지 않겠습니다.`, "scope_guide");
     }
