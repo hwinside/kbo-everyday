@@ -56,7 +56,65 @@ import { enforceInterval } from "./fetch-namu-browser";
 /** CDP endpoint 기본값 — adb forward 표준 포트. 환경변수/옵션으로 덮어쓴다. */
 export const DEFAULT_NAMU_CDP_URL = "http://127.0.0.1:9222";
 
+// Shared with the old-snapshot length check. Keep self-contained for CDP.
+export function cleanArticleText(text: string): string {
+  const lines = text.split(/\r?\n/).map(s => s.trim());
+  const end = lines.findIndex(s => /^(이 저작물은 CC|나무위키는 백과사전이)/.test(s));
+  return lines.slice(0, end < 0 ? lines.length : end)
+    .filter((s,i) => {
+      if (/^편집 권한이 부족|^(?:편집(?: 요청)?(?:닫기)?)?토론역사$|^(편집 요청닫기|더 보기|\[\s*펼치기 · 접기\s*\])$/.test(s)) return false;
+      if (/^(최근 수정 시각|마지막 수정 시각|즐겨찾기|즐겨찾는 사용자 수)(?:\s|:|$)|^(편집(?: 요청)?|역사|토론|역링크|RAW|문서 메뉴)$/.test(s)) return false;
+      if (/^[\d,]+$/.test(s) && /^(최근|마지막) 수정 시각/.test(lines.slice(0,i).reverse().find(Boolean) ?? '')) return false;
+      return true;
+    })
+    .join('\n').replace(/\n{3,}/g,'\n\n').trim();
+}
+
+// Evaluated only in a disposable collection tab. Never read detached textContent.
+export const visibleArticle = String.raw`(() => {
+  const first = document.querySelector('a[id="s-1"]');
+  const title = [...document.querySelectorAll('h1')].find(h => h.getClientRects().length);
+  let root = title?.parentElement;
+  while (root && first && !root.contains(first)) root = root.parentElement;
+  if (!first || !root || root === document.body || root === document.documentElement) {
+    root = document.querySelector('article .wiki-content') ?? document.querySelector('article');
+  }
+  if (!root?.getClientRects().length) return '';
+  for (const e of root.querySelectorAll('header,nav,aside,footer,button,[role="navigation"],[role="toolbar"],[aria-hidden="true"],.wiki-edit-section,.wiki-footer')) {
+    e.style.setProperty('display','none','important');
+  }
+  // These cards already exist in server HTML. Their links masquerade as
+  // section jumps. Match the repeated layout, not a vendor, domain or class.
+  const card = cell => {
+    const nested = cell.querySelectorAll('table');
+    if (nested.length !== 1) return false;
+    const rows = [...nested[0].rows];
+    const linkedRows = rows.filter(row => row.querySelector('a[href^="#s-"]'));
+    return rows.length >= 3 && rows.length <= 4 && linkedRows.length >= 2;
+  };
+  for (const table of root.querySelectorAll('table')) {
+    const rows = [...table.rows];
+    if (rows.length < 2 || rows.length > 4 || rows[0].cells.length !== 2 || rows[0].innerText.trim()) continue;
+    if (!rows[0].querySelector('a[href^="#s-"]')) continue;
+    // Narrow layouts stack the same slots vertically; unused slots can be empty.
+    const cells = rows.slice(1).flatMap(row => [...row.cells]);
+    const populated = cells.filter(cell => cell.innerText.trim());
+    if (cells.length >= 2 && cells.length <= 3 && populated.length && populated.every(card)) {
+      table.style.setProperty('display','none','important');
+    }
+  }
+  // A new layout may evade card detection. Never index a disguised domain.
+  const address = /^(?:https?:\/\/|\/\/)?(?:[\p{L}\p{N}-]+\.)+(?:\p{L}{2,}|xn--[a-z0-9-]+)(?::\d+)?(?:[/?#]\S*)?$/iu;
+  for (const a of root.querySelectorAll('a[href^="#s-"]')) {
+    if (!/^#s-\d+$/.test(a.getAttribute('href')) || !a.getClientRects().length ||
+        getComputedStyle(a).visibility !== 'visible') continue;
+    if (address.test(a.innerText.trim())) return '';
+  }
+  return (${cleanArticleText.toString()})(root.innerText);
+})()`;
+
 export interface CdpFetchOptions {
+  visibleBody?: boolean;
   /** CDP endpoint. 기본은 `NAMU_CDP_URL` env → 없으면 127.0.0.1:9222. */
   cdpUrl?: string;
   /** 요청 간 최소 간격(ms). 호출자(resolver)가 강제 — 기본값을 여기서 정하지 않는다. */
@@ -194,7 +252,7 @@ function wsBaseOf(httpBase: string): string {
 export async function fetchNamuDocumentViaCdp(
   url: string,
   options: CdpFetchOptions,
-): Promise<FetchDocResult> {
+): Promise<FetchDocResult & { visibleText?: string }> {
   await enforceInterval(options.minIntervalMs);
   const cdpUrl = options.cdpUrl ?? process.env.NAMU_CDP_URL ?? DEFAULT_NAMU_CDP_URL;
   const httpBase = httpBaseOf(cdpUrl);
@@ -204,7 +262,7 @@ export async function fetchNamuDocumentViaCdp(
   let browserWs: WebSocket | null = null;
   let targetId: string | null = null;
   let browserSession: RawCdpSession | null = null;
-  let result: FetchDocResult;
+  let result: FetchDocResult & { visibleText?: string };
   try {
     // 1) 새 탭 — browser ws의 Target.createTarget. (HTTP /json/new는 Android Chrome에서
     // 500 "Could not create new page" — 2026-08-16 00:14 실측. browser-level 명령은 즉답.)
@@ -300,7 +358,15 @@ export async function fetchNamuDocumentViaCdp(
       // 200이어도 본문이 차단 페이지면 blocked다 — 재시도하지 않는다.
       result = { ok: false, status: "blocked", reason: "bot_protection_challenge_body" };
     } else {
+      const rendered = options.visibleBody ? await session.send("Runtime.evaluate", {
+        expression: visibleArticle, returnByValue: true,
+      }, timeoutMs) as { result?: { value?: unknown } } : undefined;
+      const body = rendered?.result?.value;
+      if (options.visibleBody && (typeof body !== "string" || !body.trim())) {
+        throw new Error("missing visible article");
+      }
       result = {
+        ...(typeof body === "string" ? { visibleText: body } : {}),
         ok: true,
         requestedUrl: url,
         url: finalUrl,
