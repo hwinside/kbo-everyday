@@ -5207,17 +5207,22 @@ function screenPlayerPrivacy(result: ValidatedRagAnswer): ValidatedRagAnswer {
     ? { kind: "insufficient", reason: "model_insufficient" } : result;
 }
 
-// Nickname usage and nickname origin are different claims. Rank only evidence
-// with an explicit cause in the same sentence, not a caption or adjacent fact.
+// Keep a nickname mention and its neighbours. Evidence can span sentences;
+// the model must distinguish an origin from mere usage, not match a verb list.
 function nicknameOriginProjector(question: string): typeof projectPlayerDescriptiveRow | null {
-  const q = question.normalize("NFKC").replace(/[“”‘’'"「」]/gu, "");
-  if (!/왜|이유|유래|어쩌다|어째서|배경/u.test(q) || !/별명|별칭|애칭|불리|불려|부르|라고|라[고는]?\s*불/u.test(q)) return null;
-  const target = /([가-힣A-Za-z]+?)(?:이?라고|이?라\s*불|이?라는\s*별명)/u.exec(q)?.[1];
-  return row => projectPlayerDescriptiveRow(row).split(/(?<=[.!?。])\s+/u)
-    .filter(sentence => (!target || sentence.includes(target)) &&
-      /닮|비슷|때문|유래|따서|따온|에서\s*나온|본떠|합쳐|줄여|에서\s*비롯|붙여진|붙었다|생겼다|라서|로부터/u.test(sentence) &&
-      (target || /별명|별칭|애칭|불리|불렸/u.test(sentence)))
-    .join(" ");
+  const q = question.normalize("NFKC").replace(/[“”‘’'"「」?!？]/gu, "").trim();
+  if (!/왜|이유|유래|어쩌다|어째서|배경/u.test(q)) return null;
+  const target = /([가-힣A-Za-z]+?)(?:이?라고|이?라\s*불|이?라는\s*별명)/u.exec(q)?.[1]
+    ?? /(?:왜|어째서)\s+(.+?)(?:이?야|이?였어|이?에요|인가요)$/u.exec(q)?.[1]
+    ?? /([^\s]+?)(?:이|가)\s*왜\s*별명/u.exec(q)?.[1];
+  if (!target && !/별명|별칭|애칭|불리|불려|부르/u.test(q)) return null;
+  if (!target || /^(?:별명|별칭|애칭)$/u.test(target)) return projectPlayerDescriptiveRow;
+  const key = normalizeKey(target);
+  return row => {
+    const sentences = projectPlayerDescriptiveRow(row, true).split(/(?<=[.!?。])\s+/u);
+    const hits = sentences.map(sentence => normalizeKey(sentence).includes(key));
+    return sentences.filter((_, i) => hits[i - 1] || hits[i] || hits[i + 1]).join(" ");
+  };
 }
 
 // Only answer closed roster fields for a uniquely identified player. Do not
@@ -5227,13 +5232,13 @@ function rosterReply(question: string, player?: PlayerRef): string | null {
   const q = normalizeKey(question).replace(/[?!？.,~]/gu, "");
   const name = normalizeKey(player.name);
   if (!q.startsWith(name)) return null;
-  const ask = q.slice(name.length).replace(/^(?:은|는|이가|이|가)/u, "");
+  const ask = q.slice(name.length).replace(/^(?:선수)?(?:은|는|이가|이|가)?(?:지금|현재)?/u, "");
   if (/^(?:등번호|(?:등번호)?(?:몇|몆)번)(?:이야|야|인가요|이니|알려줘)?$/u.test(ask)) {
     return player.backNo && /^\d{1,3}$/u.test(player.backNo)
       ? `${player.name} 선수의 등번호는 ${player.backNo}번입니다.` : null;
   }
-  const team = ask.replace(/(?:소속)?(?:이야|야|인가요|맞아|이니|니)$/u, "");
-  if (!isBareTeamName(team) && !/^(?:뭐야|누구|누구야|어느팀|어디팀|소속|포지션)?$/u.test(ask)) return null;
+  const team = ask.replace(/(?:소속)?(?:아니야|이야|야|인가요|맞아|이니|니)$/u, "");
+  if (!isBareTeamName(team) && !/^(?:알아|아세요|알아요|뭐야|누구|누구야|어느팀|어디팀|소속|포지션)?$/u.test(ask)) return null;
   return `${player.name} 선수는 ${player.team} 소속${player.position ? ` ${player.position}` : ""}입니다.`;
 }
 
@@ -5248,6 +5253,7 @@ async function answerPlayerDescriptiveQuestion(
   numericQuestion: boolean,
   verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
   rosterAnswer?: string | null,
+  rosterNumber?: string | null,
 ): Promise<QaResult | null> {
   const originProject = nicknameOriginProjector(question);
   const project = originProject ?? projectPlayerDescriptiveRow;
@@ -5360,10 +5366,10 @@ async function answerPlayerDescriptiveQuestion(
     }
   }
 
-  const parsed = validateRagResponse(llm.text);
+  const parsed = validateRagResponse(llm.text, { rosterNumber: rosterAnswer ? rosterNumber : null });
   const validated = screenPlayerPrivacy(parsed);
   const observation = ragObservation("player", question, validated);
-  if (rosterAnswer && validated.kind === "insufficient" && validated.reason === "model_insufficient") {
+  if (rosterAnswer && validated.kind === "insufficient") {
     const final: StoredQaFinal = { answer: rosterAnswer, source: "kbo_structured", ...observation };
     if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal(final, llm));
     await deps.log({ userId, question, questionNorm, matchPath: final.source, answer: rosterAnswer,
@@ -7648,7 +7654,9 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     const player = players.find(p => p.kboId === injuryPlayer.entityId);
     return player ? transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question), reason) : null;
   };
-  const rosterAnswer = latePlayer && rosterReply(question, players.find(p => p.kboId === latePlayer.entityId));
+  const profileCandidate = enabledPlayerCandidate ?? latePlayer;
+  const profilePlayer = profileCandidate && players.find(p => p.kboId === profileCandidate.entityId);
+  const rosterAnswer = profilePlayer && rosterReply(question, profilePlayer);
   const sendRoster = (answer: string) => settleThroughDurableBoundary(
     { source: "kbo_structured", answer }, answer, { userId, question, questionNorm, remaining, deps },
   );
@@ -7764,10 +7772,11 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     if (deps.enablePlayerRag && deps.searchRag && deps.callRagLlm) {
       const descriptive = await answerPlayerDescriptiveQuestion(
         userId, question, questionNorm, playerCandidate, remaining, deps,
-        { context: context ?? undefined, rosterBlock }, statNumericGuard, verifiedTransfer,
+        { context: context ?? undefined, rosterBlock }, statNumericGuard, verifiedTransfer, rosterAnswer, profilePlayer?.backNo,
       );
       // null = 근거 0건 양보 — generic LLM(roster 블록·직전 턴·숫자 계약 보유)으로 내려간다.
       if (descriptive) return descriptive;
+      if (rosterAnswer) return sendRoster(rosterAnswer);
     } else {
       // 선수 경로가 꺼져 있어 답을 못 만든 것 — 주제 밖이 아니라 근거 부족이다.
       await deps.log({ userId, question, questionNorm, matchPath: "unsure", answer: UNCLEAR_ANSWER, inputTokens: null, outputTokens: null });
@@ -7788,7 +7797,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   if (latePlayer && !reservedPlayerQuestion(question)) {
     const answer = await answerPlayerDescriptiveQuestion(
       userId, question, questionNorm, latePlayer, remaining, deps,
-      { context: context ?? undefined, rosterBlock }, false, undefined, rosterAnswer,
+      { context: context ?? undefined, rosterBlock }, false, undefined, rosterAnswer, profilePlayer?.backNo,
     );
     return answer ?? (rosterAnswer ? sendRoster(rosterAnswer) : holdPlayer());
   }

@@ -207,7 +207,7 @@ async function run(): Promise<void> {
 
   // A player match must never open a search channel for personal allegations.
   for (const topic of ["이혼했어?", "불륜 의혹 알려줘", "학교 폭력", "학폭", "음주 운전", "폭행 사건", "도박 논란", "여자친구", "사생활", "가정 폭력", "성추행", "학.폭 사실이야?",
-    "부인 누구야", "사고쳤어?", "사건 알려줘", "술 마시고 운전", "벌금 받았어?", "학창시절에 친구 때렸어?"]) {
+    "왜 국대 못 가", "영구 제명됐어?", "부인 누구야", "사고쳤어?", "사건 알려줘", "술 마시고 운전", "벌금 받았어?", "학창시절에 친구 때렸어?"]) {
     let calls = 0;
     const denied = async (): Promise<never> => { calls++; throw new Error("must refuse before retrieval"); };
     const { deps } = makeDeps({ searchRag: denied, callRagLlm: denied, callLlm: denied, enableNewsRag: true, searchNewsRag: denied, callNewsRagLlm: denied });
@@ -228,6 +228,11 @@ async function run(): Promise<void> {
     assert.doesNotMatch(result.answer, /폭행/);
   }
   for (const [name, question, team, position, expected] of [
+    ["원태인", "원태인", "삼성", "투수", /삼성.*투수/],
+    ["정해영", "정해영 알아?", "KIA", "투수", /KIA.*투수/],
+    ["이주헌", "이주헌 선수 지금 LG아니야?", "LG", "포수", /LG/],
+    ["디아즈", "디아즈는 삼성이야", "삼성", "야수", /삼성/],
+    ["정해영", "정해영 등번호 알려줘", "KIA", "투수", /7번/],
     ["레이예스", "레이예스", "롯데", "외야수", /롯데.*외야수/],
     ["세베리노", "세베리노", "두산", "야수", /두산.*야수/],
     ["구자욱", "구자욱이 뭐야", "SSG", "외야수", /SSG.*외야수/],
@@ -259,16 +264,41 @@ async function run(): Promise<void> {
         searchRag: async () => [{ ...MOON_EVIDENCE, content: supported ? cause + " " + nearby : nearby }],
         callRagLlm: async (_, rows) => {
           model++;
+          assert.match(rows[0].content, /자막/);
+          if (!supported) return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
           assert.match(rows[0].content, /타조/);
-          assert.doesNotMatch(rows[0].content, /자막/);
           return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "만화 속 타조 꼬꼬를 닮아서 붙은 별명입니다." }), inputTokens: 1, outputTokens: 1 };
         },
       });
       const result = await answerQuestion("u1", "문보경은 왜 꼬꼬라고 불려", deps);
-      assert.deepEqual([result.source, model], supported ? ["rag", 1] : ["unsure", 0]);
+      assert.deepEqual([result.source, model], supported ? ["rag", 1] : ["unsure", 1]);
     }
   }
 
+  for (const [claim, expected] of [["등번호는 7번입니다.", "rag"], ["등번호는 8번입니다.", "kbo_structured"],
+    ["등번호 7번으로 7홈런입니다.", "kbo_structured"], ["7번 타자입니다.", "kbo_structured"]] as const) {
+    const { deps } = makeDeps({ loadPlayers: async () => [{ ...MOON, team: "LG", backNo: "7" }],
+      searchRag: async () => [MOON_EVIDENCE],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: claim }), inputTokens: 1, outputTokens: 1 }) });
+    const result = await answerQuestion("u1", "문보경 알아?", deps);
+    assert.equal(result.source, expected, claim);
+    assert.match(result.answer, expected === "rag" ? /7번/ : /LG/);
+  }
+  for (const [question, content, clue] of [
+    ["문보경 왜 문학 차은우야", "다른 별명을 인터뷰에서 밝혔다. 별명이 따로 있다. 문학 차은우 - 2024 시즌부터 외모로 화제를 모았다. 그래서 팬들이 문학 차은우라 부른다. 20홈런을 쳤다.", /외모/],
+    ["문보경 왜 택쪽이라고 불러", "하는 행동이 금쪽이 같다면서 택쪽이라고도 불린다.", /금쪽이/],
+    ["문보경 별명이 왜 꼬부기였어", "친구들이 꼬부기라고 불렀다. 친구들은 그 캐릭터를 닮았다고 했다.", /캐릭터/],
+    ["문보경 왜 호야라고 불려", "별명은 호야. 동료 선수가 지어 준 별명이라고 한다.", /동료/],
+    ["문보경 빠또가 왜 별명이야", "학창 시절에는 빠른 또라이, 줄여서 빠또가 별명이었다고 한다.", /빠른/],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async (_, rows) => { seen = rows[0].content; return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }; } });
+    const result = await answerQuestion("u1", question, deps);
+    assert.match(seen, clue, question);
+    assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
+    assert.equal(result.source, "unsure");
+  }
   // Full pipeline: late single-player search, not a larger phrase allowlist.
   for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
     let searches = 0;
