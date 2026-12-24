@@ -74,6 +74,7 @@
     "genius_qa_cache",
     "genius_question_jobs",
     "genius_question_logs",
+    "genius_namu_backups",
     "genius_rag_chunks",
     "genius_rag_corpus_records",
     "genius_rag_corpus_runs",
