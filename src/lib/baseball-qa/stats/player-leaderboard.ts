@@ -16,6 +16,9 @@ const metrics = {
   삼진: "so",
   세이브: "saves",
   다승: "wins",
+  승리: "wins",
+  승: "wins",
+  평자책: "era",
   평균자책점: "era",
   방어율: "era",
   era: "era",
@@ -26,7 +29,11 @@ type Fetch = (table: "pitcher" | "batter") => Promise<ServedBatterSnapshot>;
 
 type Metric = keyof typeof metrics;
 function parseSlots(text: string, teams: readonly Team[], player?: Player | null) {
-  let rest = text.replace(/(?:알려주세요|알려줘|보여줘|누구(?:인가요|예요|야)?|인가요|이야|야)$/u, "");
+  let rest = text.replace(
+    /(?:좀)?(?:알려주(?:세요|라)|알려줘|보여줘|누구(?:인가요|예요|야|지|임|죠)?|어떻게(?:돼요|돼|되나요)|이름(?:이|은)?뭐(?:야|예요)|인가요|이야|야|좀)$/u,
+    "",
+  );
+  let allowParticle = false;
   let club: string | undefined, role: string | undefined, label: Metric | undefined;
   let rank: string | undefined,
     n = 5,
@@ -36,7 +43,12 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
     league = false;
   const aliases = teams
     .flatMap((t) =>
-      [...t.shorts.flatMap((s) => t.nicks.map((nick) => s + nick)), ...t.shorts, ...t.nicks].map((name) => ({
+      [
+        ...t.shorts.flatMap((s) => t.nicks.map((nick) => s + nick)),
+        ...t.shorts,
+        ...t.nicks,
+        ...(t.canonical === "SSG" ? ["쓱"] : []),
+      ].map((name) => ({
         name: name.toLowerCase(),
         team: t.canonical,
       })),
@@ -46,12 +58,13 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
   // Consume one typed slot at a time. Never drop unknown conditions or a second operand.
   while (rest) {
     const time = /^(현재|지금|올해|이번시즌|올시즌|2026년?(?:시즌)?)/.exec(rest);
-    const scope = /^(kbo|리그전체|전체리그|리그)/.exec(rest);
+    const scope = /^(?:kbo(?:리그)?|리그전체|전체리그|리그)(?:에서|내)?/.exec(rest);
     const team = aliases.find((a) => rest.startsWith(a.name));
-    const subject = /^(타자|투수|선수|개인)(?:들)?(?:중에서|중)?/.exec(rest);
+    const subject = /^(타자|투수|선수|개인)(?:들)?(?:중에서|중에|중)?/.exec(rest);
     const metric = (Object.keys(metrics) as Metric[]).find((m) => rest.startsWith(m));
+    const range = /^1위부터([1-9]\d?)위까지/.exec(rest);
     const order =
-      /^(순위|랭킹|(?:상위|탑|top)([1-9]\d?)명?|([1-9]\d?)(?:위|등)|몇(?:위|등)|왕|(?:제일|가장)(?:많이(?:친|한|기록한|잡은)|많은|높은|낮은))/.exec(
+      /^(순위|랭킹|(?:상위|탑|톱|top)([1-9]\d?)명?|([1-9]\d?)(?:위|등)|몇(?:위|등)|왕|선두|넘버원|(?:제일|가장|젤)(?:많이(?:친|한|기록한|잡은)|많은|높은|낮은))/.exec(
         rest,
       );
     if (time && !season) {
@@ -72,6 +85,10 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
     } else if (metric && !label) {
       label = metric;
       rest = rest.slice(metric.length);
+    } else if (range && !rank) {
+      rank = "top";
+      n = Number(range[1]);
+      rest = rest.slice(range[0].length);
     } else if (order) {
       const [, word, top, ordinal] = order;
       if (word === "순위" || word === "랭킹") {
@@ -83,8 +100,13 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
         n = Number(top ?? ordinal ?? 1);
       }
       rest = rest.slice(word.length);
+    } else if (allowParticle && /^[의이가은는을를]/u.test(rest)) {
+      // Only consume a particle after trying every slot (가장, 이글스, etc.).
+      rest = rest.slice(1);
+      allowParticle = false;
+      continue;
     } else return null;
-    rest = rest.replace(/^[의이가은는을를]/u, "");
+    allowParticle = true;
   }
   if (named !== !!player || (club && (named || league)) || (!generic && !rank)) return null;
   if (named ? rank && !rank.startsWith("몇") : rank?.startsWith("몇")) return null;
@@ -105,6 +127,14 @@ function parseSlots(text: string, teams: readonly Team[], player?: Player | null
   };
 }
 
+// Scope is independent of the slot vocabulary. Team standings and unsupported time windows never enter.
+export function isIndividualRankScope(question: string) {
+  const compact = question.normalize("NFKC").replace(/\s+/gu, "");
+  return (
+    !/팀|구단|예측|예상|통산|역대|내년|작년|최다승률/.test(compact) && !unsupportedOperationScope(question)
+  );
+}
+
 // Only a complete individual request owns the rank. Never strip unknown qualifiers.
 export async function individualRank(
   question: string,
@@ -113,13 +143,13 @@ export async function individualRank(
   player: Player | null | undefined,
   fetch: Fetch,
 ) {
-  if (unsupportedOperationScope(question)) return null;
+  if (!isIndividualRankScope(question)) return null;
   const q = question
     .normalize("NFKC")
     .toLowerCase()
     .replace(/\s+/gu, "")
     .replace(/[?!.~]+$/u, "");
-  if (/팀|구단|예측|예상|통산|역대|내년|작년|최다승률/.test(q)) return null;
+
   const slots = parseSlots(q, teams, player);
   if (!slots) return null;
   const { club, role, label, top, nth, n } = slots;

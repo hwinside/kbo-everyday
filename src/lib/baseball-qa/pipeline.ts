@@ -4242,7 +4242,7 @@ async function answerRequestedOperation(
       };
     }
   }
-  if (deps.fetchPlayerRanking && /왕|가장|제일|순위|랭킹|상위|탑|top|(?:몇|\d)\s*(?:위|등)/u.test(q) && !resolveCareerMetricIntent(question)) {
+  if (deps.fetchPlayerRanking && /왕|가장|제일|젤|선두|넘버원|순위|랭킹|상위|탑|톱|top|(?:몇|\d)\s*(?:위|등)/u.test(q) && !resolveCareerMetricIntent(question)) {
     const rank = await individualRank(question, (deps.now ?? Date.now)(), TEAM_ALIASES,
       picked ?? resolveNamedPlayerCandidate(question, players), deps.fetchPlayerRanking);
     if (rank) return rank;
@@ -6553,6 +6553,15 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     namedStatKinds.includes("entity_stat") || mentionsTeamForGate(question);
   const mixedBoundAndUnbound = namedStatKinds.includes("ambiguous") && hasBoundClause;
   if (mixedBoundAndUnbound && !statDefinition && !reportedTermUsage) {
+    // “타자 중에 안타” can bind 중에 as an unknown name. Only a fully consumed
+    // single-club leaderboard may resolve it; all other mixed clauses still stop here.
+    if (deps.fetchPlayerRanking && /(?:타자|투수|선수)(?:들)?\s*중/u.test(question)
+      && ["baseball_rule_term", "llm_scope_gate", "context_missing", "team_record", "history_hold", "career_leaderboard"].includes(baseRoute)
+      && mentionedTeamCanonicals(question).length === 1 && !mentionsAnyRosterName(question, players)
+      && !resolveCareerMetricIntent(question)) {
+      const rank = await individualRank(question, (deps.now ?? Date.now)(), TEAM_ALIASES, null, deps.fetchPlayerRanking);
+      if (rank) return settleThroughDurableBoundary(rank, rank.answer, { userId, question, questionNorm, remaining, deps });
+    }
     await deps.log({
       userId, question, questionNorm, matchPath: "stat_clarify",
       answer: STAT_CLARIFY_ANSWER, inputTokens: null, outputTokens: null,
