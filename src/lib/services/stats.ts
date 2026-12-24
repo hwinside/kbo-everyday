@@ -41,7 +41,9 @@ type RunnerSource = "live" | "static-fallback";
 
 async function fetchHtml(url: string, signal?: AbortSignal): Promise<string> {
   const boundedSignal = signal ?? AbortSignal.timeout(STATS_KBO_BUDGET_MS);
-  if (url.includes('/HitterBasic/') && new URL(url).searchParams.get('sort') === 'GAME_CN') {
+  const sort = new URL(url).searchParams.get("sort");
+  const battingAverage = url.includes("/HitterBasic/Basic1.aspx") && sort === "HRA_RT";
+  if (battingAverage || (url.includes("/HitterBasic/") && sort === "GAME_CN")) {
     // "latest" = the season KBO itself has selected. A hardcoded year would keep
     // serving 2026 records in 2027.
     const pages = await fetchRegularSeasonPages(url, "latest", boundedSignal);
@@ -197,16 +199,8 @@ async function fetchBatterStats(signal?: AbortSignal): Promise<{
   const rows = mergeBasicRows(basic1Tables);
 
   // Basic2 union (OBP/OPS/SLG 등) — 테이블 경계를 유지해 소스별 중복을 판정한다(아래 주석).
-  // 규정타석 충족 선수 셋 — 비율스탯 리더보드(규정타석만 노출) union
-  // (단일 HRA_RT는 타율 31위↓ 규정타석 선수를 놓쳐 OPS/OBP/SLG 랭킹 누락 유발)
-  const qualifiedKeys = new Set<string>();
-  for (const sort of rateSorts) {
-    const idx = basic1Sorts.indexOf(sort);
-    for (const c of basic1Tables[idx]) {
-      // ⚠️ 저장키와 조회키가 갈라지면 규정타석 플래그가 전부 0 이 된다 — 병합과 같은 키.
-      qualifiedKeys.add(rowKboId(c));
-    }
-  }
+  // KBO 타율 순위 전체를 병합과 같은 ID로 조회한다. 비율 지표별 첫 30명의 합집합은 하위권을 놓친다.
+  const qualifiedKeys = new Set(basic1Tables[basic1Sorts.indexOf("HRA_RT")].map(rowKboId));
 
   // Basic2 lookup: identity → { bb, ibb, hbp, so, gdp, slg, obp, ops }
   // ⚠️ 같은 테이블 내 중복 ID · 테이블 간 name/team 충돌은 조용한 덮어쓰기가 아니라
