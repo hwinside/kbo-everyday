@@ -59,6 +59,7 @@ import {
   resolveSeriesPrizeIntent,
   resolveSeriesPrizeYear,
 } from "./awards/series-prize";
+import { playerPrizeYears } from "./awards/player-prizes";
 import {
   allowsNumericAnswer,
   composeRagAnswer,
@@ -6423,6 +6424,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     return settleThroughDurableBoundary({ source: "blocked", answer: BLOCKED_ANSWER }, null,
       { userId, question, questionNorm, remaining, deps });
   }
+  const prizeYears = playerPrizeYears(question, players);
   const notation = fieldingNotationDefinition(question);
   if (notation) {
     await deps.log({ userId, question, questionNorm, matchPath: "dictionary", answer: notation, inputTokens: null, outputTokens: null });
@@ -6442,6 +6444,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   // 이 지점(직전 턴 로드·전용 경로 계산 **앞**)이 계약이다 — 뒤로 옮기면 기록·draft·선발 등
   //   전용 경로가 원문 기준으로 이미 판정을 끝내 정규화가 무의미해진다.
   if (!deps.pickedNormalizedQuestion && !deps.correctionDeclined && deps.normalizeQuestionLlm
+      && !prizeYears
       && routeQuestion(question, glossary, players, false) === "llm_scope_gate"
       // A recognized game-navigation question already has an answer. Do not let
       // an optional LLM spelling rewrite (키움vs롯데 → 키움 대 롯데) interpose a card.
@@ -6555,6 +6558,10 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   // Bind an explicit deictic followup to a single prior USER term before routing.
   // Safety and off-topic decisions on the original question still have precedence.
   const rawRoute = routeQuestion(question, glossary, players, context !== null);
+  if (prizeYears && rawRoute !== "blocked") {
+    return settleThroughDurableBoundary(prizeYears, prizeYears.source === "history_hold" ? null : prizeYears.answer,
+      { userId, question, questionNorm, remaining, deps });
+  }
   if (holdExplanation && ["llm_scope_gate", "context_missing", "baseball_rule_term"].includes(rawRoute)) {
     return settleThroughDurableBoundary({ answer: holdExplanation, source: "scope_guide" }, holdExplanation,
       { userId, question, questionNorm, remaining, deps });

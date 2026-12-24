@@ -193,6 +193,47 @@ function makeDeps(overrides: Partial<QaDeps> = {}): {
 }
 
 async function run(): Promise<void> {
+  // Player-specific awards use the official winner table, not the latest season or RAG.
+  for (const [name, kboId, ask, years] of [
+    ["오지환", "79109", "한국시리즈 MVP 언제야", [2023]],
+    ["오지환", "79109", "골든글러브 받은 연도", [2022, 2023]],
+    ["정철원", "68242", "신인왕 몇 년도야", [2022]],
+    ["문동주", "52701", "신인상 언제 탔어", [2023]],
+    ["류현진", "76715", "MVP 수상 연도", [2006]],
+    ["김도영", "52605", "정규시즌 MVP 언제 받았어", [2024, 2026]],
+    ["박동원", "79365", "골든글러브 언제 받았어", []],
+    ["문보경", "69102", "신인왕 언제 받았어?", []],
+  ] as const) {
+    let calls = 0;
+    const { deps, logs } = makeDeps({ loadPlayers: async () => [{ name, kboId }],
+      normalizeQuestionLlm: async () => { calls++; throw Error("normalization"); },
+      searchRag: async () => { calls++; return []; }, callLlm: async () => { calls++; throw Error("model"); } });
+    const result = await answerQuestion("u1", `${name} ${ask}`, deps);
+    assert.deepEqual([result.source, calls, logs.length], ["kbo_structured", 0, 1], `${name} ${ask}: ${result.answer}`);
+    assert.ok(result.answer.includes(name));
+    if (!years.length) assert.match(result.answer, /수상 기록이 없/);
+    else assert.deepEqual(result.answer.match(/\d{4}년/g), years.map(y => `${y}년`));
+  }
+  for (const question of ["문보경 월간 MVP 언제야", "문보경 신인왕 후보였어?", "문보경 한국시리즈 MVP와 골든글러브 수상 연도"]) {
+    const { deps } = makeDeps();
+    assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
+  }
+  for (const [question, fact] of [
+    ["김현수 한국시리즈 MVP 언제야", /2025년.*당시 LG/],
+    ["오지환 한국시리즈 엠브이피 받은 적 있어?", /2023년.*당시 LG/],
+    ["이승엽 MVP 받은 해", /1997년.*삼성.*1999년.*삼성.*2001년.*삼성.*2002년.*삼성.*2003년.*삼성/],
+    ["문동주 신인왕이었어?", /2023년.*당시 한화/],
+    ["박병호 MVP", /2012년.*넥센.*2013년.*넥센/],
+    ["김광현 MVP 받은 적 있어?", /2008년.*당시 SK/],
+    ["양현종 한국시리즈 MVP였나", /2017년.*당시 KIA/],
+  ] as const) {
+    const { deps } = makeDeps({ loadPlayers: async () => [{ name: "김현수", kboId: "76290" }, { name: "김현수", kboId: "69516" }] });
+    const result = await answerQuestion("u1", question, deps);
+    assert.match(result.answer, fact, question);
+    assert.equal(result.source, "kbo_structured");
+  }
+
+
   {
     const { deps } = makeDeps({
       loadPlayers: async () => [{ ...MOON, team: "KIA" }],
@@ -300,7 +341,7 @@ async function run(): Promise<void> {
     assert.equal(result.source, "unsure");
   }
   // Full pipeline: late single-player search, not a larger phrase allowlist.
-  for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
+  for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 수비 스타일은 어때?"]) {
     let searches = 0;
     let generic = 0;
     const { deps, logs } = makeDeps({
