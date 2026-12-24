@@ -4,7 +4,7 @@ import { resolveTermOrigin } from "../src/lib/baseball-qa/term-origin";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { transferFallbackForResponse, selectTransferFallback, answerQuestion, resolveHoldAnswer, HISTORY_HOLD_ANSWER, matchGlossary, resolveUnboundName, routeQuestion, validateLlmResponse, packStoredQaFinal, unpackStoredQaFinal, type QaDeps, type LlmResult } from '../src/lib/baseball-qa/pipeline';
-import { validateRagResponse, type RagEvidence } from '../src/lib/baseball-qa/rag/retrieve';
+import { buildRagLlmRequest, RAG_TEAM_SYSTEM_PROMPT, validateRagResponse, type RagEvidence } from '../src/lib/baseball-qa/rag/retrieve';
 import { isTermOriginQuestion, TERM_UNVERIFIED, UNVERIFIED_TERM_ANSWER, UNVERIFIED_TERM_CORRECTION_ANSWER, termKnowledgeCacheKey, TERM_KNOWLEDGE_CACHE_VERSION } from '../src/lib/baseball-qa/term-knowledge';
 
 const comparisonTerms = [
@@ -638,7 +638,7 @@ test('field selection separates announcement, roster, draft and debut', async ()
 
 test('numeric questions and missing attribution independently reject transfer fallback', () => {
   const move = { answer: 'verified', sourceUrl: 'https://heroesbaseball.co.kr/story/heroesNews/view.do?num=22743' };
-  const grounded = validateRagResponse(JSON.stringify({status:'GROUNDED',answer:'자료에는 이적 이유가 없습니다.'}));
+  const grounded = validateRagResponse(JSON.stringify({status:'GROUNDED',answer:'자료에는 이적 이유가 없습니다.',reasonFound:false}));
   const insufficient = validateRagResponse(JSON.stringify({status:'INSUFFICIENT'}));
   for (const result of [grounded, insufficient]) {
     assert.equal(transferFallbackForResponse(result, false, 0, () => move), move);
@@ -657,20 +657,30 @@ test('grounded absence alone uses verified facts; preserve reasons, mixed answer
   const player = '구자욱 이적 이유 알려줘';
   const team = '구자욱 왜 SSG로 이적했어';
   const production = '현재 로스터 기준 구자욱 선수는 에스에스지 소속의 외야수로 등록되어 있습니다. 제공된 자료에는 팀 이동이나 이적에 관한 구체적인 사유가 기록되어 있지 않습니다. 따라서 현재로서는 이적의 배경이나 원인을 정확하게 설명해 드리기 어렵습니다. 공식적인 정보가 추가로 확인되면 더 자세히 안내해 드리겠습니다.';
-  for (const [q, answer, expected] of [
-    [player, production, 'history_hold'], [player, missing, 'history_hold'], [team, missing, 'history_hold'],
-    [player, reason, 'rag'], [player, `${missing} ${reason}`, 'rag'], [team, `${reason} ${missing}`, 'team_rag'],
+  const earlier = '보내주신 자료 안에는 팀 이동이나 이적에 관한 구체적인 사유가 담겨 있지 않습니다. 따라서 이적의 배경이나 이유에 대해서는 현재 확인된 사실이 없음을 알려드립니다.';
+  for (const [q, answer, expected, reasonFound] of [
+    [player, earlier, 'history_hold', false], [player, '구자욱 선수의 이적 이유는 제공된 자료에서 확인할 수 없습니다.', 'history_hold', false],
+    [player, missing, 'rag', true], [team, missing, 'team_rag', 0], [player, missing, 'rag', undefined],
+    [team, missing, 'team_rag', 'false'], [player, missing, 'rag', null], [player, production, 'history_hold', false], [player, missing, 'history_hold', false], [team, missing, 'history_hold', false],
+    [player, reason, 'rag', true], [player, `${missing} ${reason}`, 'rag', true], [team, `${reason} ${missing}`, 'team_rag', true],
     [player, '구단 자료에는 이적 사유가 없지만 선수는 출전 기회를 원했습니다.', 'rag'],
     [player, '이적 사유는 알려지지 않았습니다. 감독과 불화가 있었다는 보도도 있습니다.', 'rag'],
-    ['노시환 이적 이유 알려줘', missing, 'rag'],
-  ]) {
+    ['노시환 이적 이유 알려줘', missing, 'rag', false],
+  ] as const) {
     const h = harness(); let calls = 0;
     const logs: string[] = [];
     h.deps.loadPlayers = async () => ROSTER_PLAYERS;
     h.deps.now = () => Date.parse('2026-12-24T09:30:00+09:00');
     h.deps.enablePlayerRag = h.deps.enableTeamRag = true;
     h.deps.searchRag = async () => [{ content: '구단이 선수 이동에 관한 공식 자료를 구단 홈페이지에 발표했습니다.', pageTitle: '구단 소식', canonicalUrl: 'https://namu.wiki/w/KBO', revision: 'etag:x', sectionPath: '선수 이동', asOf: '2026-12-10', sourceGrade: 'tier2', sourceKind: 'namu_document' }];
-    h.deps.callRagLlm = h.deps.callTeamRagLlm = async () => { calls++; return { text: JSON.stringify({status:'GROUNDED',answer}), inputTokens:12, outputTokens:3 }; };
+    h.deps.callRagLlm = h.deps.callTeamRagLlm = async (question, evidence, extras) => {
+      calls++;
+      const request = buildRagLlmRequest(question, evidence, q === team ? RAG_TEAM_SYSTEM_PROMPT : undefined, extras);
+      const required = request.generationConfig.responseSchema?.required as readonly string[] | undefined;
+      assert.equal(required?.includes('reasonFound') ?? false, q === player || q === team);
+      if (q === team) assert.ok(required?.includes('correction'));
+      return { text: JSON.stringify({status:'GROUNDED',answer,reasonFound}), inputTokens:12, outputTokens:3 };
+    };
     h.deps.log = async e => {logs.push(`${e.matchPath}:${e.ragAttemptPath}:${e.ragDiscardReason}:${e.answer}`);};
     const r = await answerQuestion('test',q,h.deps);
     assert.equal(r.source,expected,`${q}: ${r.answer}`);

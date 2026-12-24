@@ -958,6 +958,7 @@ const FA_CURRENT_CRITERIA_PROMPT = [
 ].join("\n");
 
 export interface RagRequestExtras {
+  checkTransferReason?: boolean;
   /** Historical record fallback only; never licenses current totals. */
   recordbookRequest?: boolean;
   /** Only implicit retrieval promotion may retain non-record GENERAL answers. */
@@ -1196,7 +1197,14 @@ export function buildRagLlmRequest(
     interpretationSummary,
     "<출처 결속 해석 요약 끝>",
   );
-  const scopedSystemPrompt = interpretationSummary
+  const checkReason = extras.checkTransferReason && !extras.definition && !extras.ruleRequest
+    && (systemPrompt === RAG_SYSTEM_PROMPT || systemPrompt === RAG_TEAM_SYSTEM_PROMPT);
+  const reasonContract = "기존 JSON 필드에 reasonFound 불리언을 추가한다. 자료가 질문한 선수의 해당 이적 사유를 직접 설명하면 true로 두고 답에 그 사유를 담는다. 소속·이동 사실뿐이거나 이유가 없다는 안내뿐이면 false다. 추측하지 않는다.";
+  const original = systemPrompt === RAG_TEAM_SYSTEM_PROMPT ? TEAM_CORRECTION_RESPONSE_SCHEMA : {
+    type: "OBJECT", properties: { status: { type: "STRING", enum: ["GROUNDED", "INSUFFICIENT"] }, answer: { type: "STRING" } },
+    required: ["status", "answer"],
+  };
+  const scopedSystemPrompt = checkReason ? `${systemPrompt}\n${reasonContract}` : interpretationSummary
     ? `${systemPrompt}\n${OFFICIAL_INTERPRETATION_APPLICATION_PROMPT}` : systemPrompt;
   sections.push(`질문: ${question}`);
   return {
@@ -1213,7 +1221,10 @@ export function buildRagLlmRequest(
       // ⚠️ 리터럴 금지 — 문자 상한과 같은 예산에서 파생한다(삼순 2026-08-16 P0).
       maxOutputTokens: BASEBALL_GENIUS_MAX_OUTPUT_TOKENS,
       responseMimeType: "application/json",
-      ...(systemPrompt === RAG_TEAM_SYSTEM_PROMPT ? { responseSchema: TEAM_CORRECTION_RESPONSE_SCHEMA } : {}),
+      ...(checkReason ? { responseSchema: {
+        ...original, properties: { ...original.properties, reasonFound: { type: "BOOLEAN" } },
+        required: [...original.required, "reasonFound"],
+      } } : systemPrompt === RAG_TEAM_SYSTEM_PROMPT ? { responseSchema: TEAM_CORRECTION_RESPONSE_SCHEMA } : {}),
       ...(official ? { responseSchema: recordbook ? {
         type: "OBJECT",
         properties: {
@@ -1301,7 +1312,7 @@ export function isRagAttemptPath(value: unknown): value is RagAttemptPath {
 }
 
 export type ValidatedRagAnswer =
-  | { kind: "grounded"; answer: string; toneCompliant: boolean }
+  | { kind: "grounded"; answer: string; toneCompliant: boolean; reasonFound?: boolean }
   // 공식 경로 전용: 자료 밖 일반 야구 지식 답변. `generalFallback` 옵션을 켠 호출에만 나온다.
   | { kind: "general"; answer: string; toneCompliant: boolean }
   /**
@@ -2011,7 +2022,8 @@ export function validateRagResponse(
     };
   }
   // 톤은 마지막에 **관측만** 한다 — 위 검증을 전부 통과한 답만 여기 온다.
-  return { kind: "grounded", answer, toneCompliant: isBaseballGeniusToneCompliant(answer) };
+  return { kind: "grounded", answer, toneCompliant: isBaseballGeniusToneCompliant(answer),
+    ...(typeof row.reasonFound === "boolean" ? { reasonFound: row.reasonFound } : {}) };
 }
 
 /**

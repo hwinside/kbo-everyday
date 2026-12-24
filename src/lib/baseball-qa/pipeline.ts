@@ -4434,6 +4434,7 @@ export function validateLlmResponse(raw: string, question = "", previous?: Conte
 /** 사전에서 정규화 exact 매칭 (term/alias 각각 key·question 두 정규화 레벨로 인덱싱) */
 /** LLM 재서술 호출에 함께 넘기는 부가 맥락 — 직전 턴 + 현재 로스터 블록 (축 A·D). */
 export interface RagLlmExtras {
+  checkTransferReason?: boolean;
   recordbookRequest?: boolean;
   allowRecordbookGeneral?: boolean;
   /** Server-owned official RAG reference clock; injectable for replay. */
@@ -5269,6 +5270,9 @@ async function answerPlayerDescriptiveQuestion(
       if (!won) return { status: 202, answer: "", source: "pending", remaining };
     }
     try {
+      if (selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer)) {
+        extras = { ...extras, checkTransferReason: true };
+      }
       llm = await deps.callRagLlm!(question, evidence, extras);
     } catch {
       // 공급자 호출 실패도 우리 쪽 고장이다 — 근거는 이미 찾았다.
@@ -5657,24 +5661,13 @@ async function buildLiveTeamBlockForCandidate(
   }
 }
 
-// GROUNDED can describe the absence of a reason. Require the entire reply to
-// be an abstention: never discard an additional claim, quote or explanation.
-function onlyMissingMoveReason(answer: string): boolean {
-  const clauses = answer.normalize("NFC").replace(/\s+/gu, "").split(/[.!?。]+/u).filter(Boolean);
-  const missing = /^(?:(?:제공된|현재|해당)?(?:자료|문서|정보)(?:에는|에서는|에|에서|상|로는|만으로는))?(?:팀이동이나)?이적(?:에관한|의|한)?(?:구체적인|정확한)?(?:사유|이유|배경|원인)(?:이나원인)?[이가은는을를]?(?:없|기록되어있지않|명시되어있지않|나와있지않|확인할수없|알수없|알려지지않)(?:습니다|아요|어요)$/u;
-  const roster = /^(?:현재로스터기준)?[가-힣]{2,5}선수[는은][가-힣A-Z]{2,8}소속의(?:외야수|내야수|투수|포수)로등록되어있습니다$/u;
-  const caveat = /^(?:따라서)?(?:현재로서는)?이적의(?:배경이나원인|이유|사유)을(?:정확하게)?설명해드리기어렵습니다$/u;
-  const followup = /^(?:공식적인|공식|새로운)?(?:정보|자료)가(?:추가로)?확인되면(?:더자세히)?안내해드리겠습니다$/u;
-  return clauses.some(s => missing.test(s)) && clauses.every(s =>
-    missing.test(s) || roster.test(s) || caveat.test(s) || followup.test(s));
-}
-
+// Only explicit model metadata on an otherwise valid reply can replace a grounded answer.
 export function transferFallbackForResponse(
   validated: ValidatedRagAnswer, numericQuestion: boolean, numericCount: number | null,
   verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
 ) {
   if (!verifiedTransfer || numericQuestion || numericCount !== 0) return null;
-  const absent = validated.kind === "grounded" ? onlyMissingMoveReason(validated.answer)
+  const absent = validated.kind === "grounded" ? validated.reasonFound === false
     : validated.kind === "insufficient" && validated.reason === "model_insufficient";
   return absent ? selectTransferFallback(false, verifiedTransfer) : null;
 }
@@ -5763,6 +5756,9 @@ async function answerTeamRagQuestion(
       if (!won) return { status: 202, answer: "", source: "pending", remaining };
     }
     try {
+      if (selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer)) {
+        extras = { ...extras, checkTransferReason: true };
+      }
       llm = await deps.callTeamRagLlm(question, evidence, extras);
     } catch {
       // 경계를 이미 소비했을 수 있어 기존 경로로 내려보내지 않는다.
