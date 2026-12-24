@@ -96,10 +96,11 @@ export type TeamMetricKey = keyof typeof TEAM_METRICS;
  * ⚠️ 순서가 계약이다 — `승률`을 `승`보다, `도루`를 단독어보다 먼저 본다.
  * 선수 쪽 `resolveSeasonRecordIntent` 와 같은 이유(합성어 오탐)로 경계 regex 를 쓴다.
  */
+const TEAM_RANK_PATTERN = /순위|몇\s*(?:위|등)|등수|랭킹/;
 const TEAM_PATTERNS: ReadonlyArray<{ metric: TeamMetricKey; pattern: RegExp }> = [
   { metric: "record", pattern: /전적|승패(?!전)/ },
   { metric: "winRate", pattern: /승률/ },
-  { metric: "ranking", pattern: /순위|몇\s*위|등수|랭킹/ },
+  { metric: "ranking", pattern: TEAM_RANK_PATTERN },
   { metric: "gamesBehind", pattern: /게임\s*차|승차/ },
   { metric: "draws", pattern: /무승부|무\s*(?:몇|개)/ },
   // ⚠️ `(?<!우)` — `우승 몇 번 했어?` 가 **팀 승수**로 답해지던 회귀를 막는다.
@@ -431,6 +432,129 @@ export function resolveTeamRecord(
   }
   if (!Number.isFinite(Number(raw))) return { kind: "missing" };
   return { kind: "ok", team: canonicalTeam, label, value: String(raw) };
+}
+
+export const TEAM_RANK_SCOPE_HOLD = "그 조건의 팀 순위는 확인할 자료가 없습니다.";
+export const LEAGUE_RANK_NOTICE = " 다른 기록이나 조건의 순위를 물으셨다면 해당 자료는 없습니다.";
+
+export function leagueRankLabel(season?: number): string {
+  return `${season && Number.isInteger(season) && season >= 1900 && season <= 9999 ? `${season} ` : ""}KBO 리그 순위`;
+}
+
+// An unparsed request ending is not a reason to withhold a valid season rank.
+// A different statistic is: never turn e.g. 피홈런 into 홈런 or 도루저지율 into 도루.
+export function conflictingTeamMetricRank(
+  question: string, metrics: readonly TeamMetricKey[], aliases: readonly string[],
+): boolean {
+  let words = question.normalize("NFKC").toLowerCase();
+  for (const alias of aliases) words = words.replaceAll(alias.toLowerCase(), " ");
+  const text = words.replace(/\s+/g, "");
+  // Check metric boundaries before removing spaces: 팀홈런 and 만루홈런 are not the same.
+  const separated = words.replace(/구단|팀/g, " ");
+  for (const { metric, pattern } of TEAM_PATTERNS) {
+    if (!metrics.includes(metric) || TEAM_METRICS[metric].source === "standings") continue;
+    for (const match of separated.matchAll(new RegExp(pattern.source, pattern.flags + "g"))) {
+      const left = separated.slice(0, match.index);
+      const right = separated.slice(match.index! + match[0].length);
+      if (/[가-힣a-z0-9]$/.test(left) || /^(?:당|률|율|비율|비중|성공|실패|저지|허용)/.test(right)) return true;
+    }
+  }
+  if (/피(?:홈[런란]|안타|타[율률]|출루율|장타율|ops|도루)|득점권|장타성안타|홈런당|도루(?:저지|성공|실패)|허용|삼진율|홈[런란](?:율|비율)|안타율|득점률/.test(text)) return true;
+  if (metrics.includes("so") && /(?<!탈)삼진/.test(text)) return true;
+  if (metrics.some(m => m !== "ranking" && TEAM_METRICS[m].source === "standings")) return true;
+  // A second, separate league rank must not disappear into a single metric rank.
+  return !rankedTeamMetrics(question, metrics).length;
+}
+
+export const TEAM_SEASON_NOTICE = "특정 기간·상황이나 다른 기록의 순위를 물으셨다면 해당 자료는 없습니다.";
+
+// Unconsumed words determine whether to disclose the scope, not whether to answer.
+export function hasClearTeamRankScope(
+  question: string,
+  metrics: readonly TeamMetricKey[],
+  aliases: readonly string[],
+  season: number,
+): boolean {
+  if (!metrics.includes("ranking")) return true;
+  const hasStat = metrics.some(m => TEAM_METRICS[m].source !== "standings");
+  const hasStanding = metrics.some(m => m !== "ranking" && TEAM_METRICS[m].source === "standings");
+  if (hasStanding && (hasStat || !/(?:랑|와|과|하고|및|,|몇\s*[승패])/.test(question))) return false;
+  let text = question.normalize("NFKC").toLowerCase();
+  // “순위 몇 위야” repeats one rank cue, not two separate requests.
+  text = text.replace(/(?:순위|랭킹|등수)\s*(?:는|가)?\s*몇\s*(?:위|등)/g, "순위");
+  const rankWords = text.match(new RegExp(TEAM_RANK_PATTERN.source, "g")) ?? [];
+  if (rankWords.length > 1 && (rankWords.length > metrics.length - 1 || !rankedTeamMetrics(text, metrics).length)) return false;
+  for (const alias of [...aliases].sort((a, b) => b.length - a.length)) {
+    text = text.replaceAll(alias.toLowerCase(), " ");
+  }
+  for (const {metric, pattern} of TEAM_PATTERNS) {
+    if (!metrics.includes(metric)) continue;
+    // Bare strikeouts may also mean batting strikeouts, unlike 탈삼진.
+    const token = metric === "so" ? /탈\s*삼진/ : pattern;
+    text = text.replace(new RegExp(token.source, token.flags + "g"), " ");
+  }
+  // Do not strip single letters inside an unknown word (피홈런 → 피, 장타율 stays intact).
+  text = text.replace(new RegExp(`(?<!\\d)${season}(?!\\d)\\s*년?`, "g"), " ")
+    .replace(/오늘\s*기준|현재까지|지금까지|이번\s*시즌|올\s*시즌|정규\s*(?:시즌|리그)|올해|현재|지금|시즌|누적|전체|기준|kbo|리그에서|리그|구단|팀/g, " ")
+    .replace(/알려\s*(?:주세요|줘요|줘)|궁금(?:합니다|해요|해)|어떻게\s*(?:되나요|돼요|돼)|부탁(?:해요|해|합니다)/g, " ");
+  return text.split(/[\s,.?!~·]+/u).every(word =>
+    /^(?:이야|야|임|에요|인가요|인가|입니까|인지|이니|니|이에요|예요|요|은|는|가|이|을|를|의|와|과|이?랑|하고|및|수|좀|도|으로|로)?$/.test(word));
+}
+
+// /api/team-records: 30 min in memory + CDN 10 min fresh + 20 min stale-while-revalidate.
+const TEAM_RANK_MAX_AGE_MS = 60 * 60 * 1000;
+
+/** Keep an explicitly separate request like “LG 순위와 홈런 수” on the multi-value path. */
+export function rankedTeamMetrics(question: string, metrics: readonly TeamMetricKey[]): TeamMetricKey[] {
+  if (!metrics.includes("ranking")) return [];
+  const text = question.normalize("NFKC").toLowerCase();
+  const ranked = metrics.filter((metric) => TEAM_METRICS[metric].source !== "standings");
+  const first = text.match(/순위\s*(?:와|랑|하고|,|및)/);
+  if (first && !TEAM_PATTERNS.some(({ metric, pattern }) =>
+    ranked.includes(metric) && pattern.test(text.slice(0, first.index)))) return [];
+  const position = (key: TeamMetricKey) => text.search(TEAM_PATTERNS.find(({ metric }) => metric === key)!.pattern);
+  return ranked.sort((a, b) => position(a) - position(b));
+}
+
+/** Rank the displayed values, not the league standings or an inferred unrounded rate. */
+export function resolveTeamMetricRank(
+  metric: TeamMetricKey,
+  team: string,
+  records: TeamRecordsPayload,
+  clubs: readonly { canonical: string; teamId: number }[],
+  now: number,
+): TeamRecordOutcome {
+  const missing = { kind: "missing" } as const;
+  const def = TEAM_METRICS[metric];
+  const age = now - Date.parse(records.fetchedAt ?? "");
+  if (def.source === "standings" || records.season !== kstSeasonOf(now)
+    || !Number.isFinite(age) || age < 0 || age > TEAM_RANK_MAX_AGE_MS) return missing;
+  const rows = records[def.source];
+  const remaining = new Set(clubs.map((c) => c.teamId));
+  const id = clubs.find((c) => c.canonical === team)?.teamId;
+  if (!id || remaining.size !== 10 || !Array.isArray(rows) || rows.length !== 10) return missing;
+
+  const values: number[] = [];
+  let target: string | undefined;
+  for (const row of rows) {
+    if (!row || !remaining.delete(row.teamId)) return missing;
+    const raw = row[metric];
+    if (typeof raw !== "string" && typeof raw !== "number") return missing;
+    const text = String(raw);
+    if (!/^(?:\d+|\d*\.\d+)$/.test(text)) return missing;
+    const value = Number(text);
+    if (!Number.isFinite(value) || (def.kind === "count" && !Number.isSafeInteger(value))
+      || (metric === "avg" && value > 1) || (metric === "ops" && value > 5)) return missing;
+    values.push(value);
+    if (row.teamId === id) target = text;
+  }
+  if (target === undefined) return missing;
+  const lower = metric === "era" || metric === "whip";
+  const score = Number(target);
+  const rank = 1 + values.filter((v) => lower ? v < score : v > score).length;
+  const tie = values.filter((v) => v === score).length > 1 ? "공동 " : "";
+  const unit = metric === "runs" ? "점" : def.kind === "count" ? "개" : "";
+  return { kind: "ok", team, label: def.label, value: `10개 구단 중 ${tie}${rank}위(${target}${unit})` };
 }
 
 /** 받침 유무로 은/는 를 가른다. `순위은` 같은 문장이 그대로 유저에게 간다. */
