@@ -281,6 +281,10 @@ function runSmoke(gate = "scripts/qa/baseball-genius-context-smoke.ts") {
   const baseline = runSmoke();
   if (baseline.failed) {
     console.error("❌ baseline 게이트가 이미 RED 다 — mutation 검출력 판정 불가");
+    // Show the failing fixture and call site, not the entire child-process log.
+    console.error(baseline.output.split("\n").filter(line =>
+      /context FAIL:|AssertionError|Error:|at .*scripts\/qa\//.test(line)
+    ).slice(0, 8).map(line => line.slice(0, 300)).join("\n"));
     process.exit(1);
   }
 }
