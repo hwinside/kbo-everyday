@@ -2560,6 +2560,11 @@ function isTeamNumericQuestion(normalized: string, tokens: string[], hasStat: bo
   //   반면 `삼성 홈런 잘 치는 팀이야?` 처럼 **지표어 + 서술**은 수치 질문이 아니므로
   //   서술 예외는 그대로 둔다 — 순서만 바꿔 스코어만 앞으로 빼낸다.
   if (isTeamScoreQuestion(normalized)) return true;
+  // A conditional outcome (e.g. roster changes) belongs to the scenario handler,
+  // not the observed standings. An explicit reset still asks about actual results.
+  if (/(?:면|경우|가정).*(?:몇\s*(?:위|등)|순위|랭킹)/.test(normalized)
+    && /선수|복귀|영입|이적|트레이드|돌아오|데려오|빠지|빠진|없으면/.test(normalized)
+    && !/가정\s*(?:말고|아니라|빼고)/.test(normalized)) return false;
   // 서술·평가형은 먼저 뺀다 — `삼성 홈런 잘 치는 팀이야?` 는 숫자를 물은 게 아니다.
   if (TEAM_DESCRIPTIVE_ASK.test(normalized)) return false;
   // 조회 규칙 그대로. `unserved`(우승 횟수·상대전적)도 포함한다 — 답할 수 없는 값이지만
