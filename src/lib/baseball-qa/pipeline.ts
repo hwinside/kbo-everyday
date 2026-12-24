@@ -5277,14 +5277,13 @@ async function answerPlayerDescriptiveQuestion(
   }
 
   const validated = validateRagResponse(llm.text);
-  if (validated.kind !== "grounded") {
+  const observation = ragObservation("player", question, validated);
+  const fallback = transferFallbackForResponse(validated, numericQuestion, observation.ragQuestionNumericCount, verifiedTransfer);
+  if (validated.kind !== "grounded" || fallback) {
     // 저장 실패는 throw 전파 — 재처리는 ambiguous 경로로 fail-close 되어 재호출이 없다.
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다(toneCompliant 와 같은 축).
     // 선수 문서 답변 검증 실패는 질문 이해 실패가 아니다. 재생·로그·즉시 응답을 맞춘다.
-    const observation = ragObservation("player", question, validated);
-    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
-      ? selectTransferFallback(numericQuestion || observation.ragQuestionNumericCount !== 0, verifiedTransfer) : null;
     const answer = fallback?.answer ?? renderRagHold(validated);
     const matchPath: MatchPath = fallback ? "history_hold" : "unsure";
     const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
@@ -5302,13 +5301,13 @@ async function answerPlayerDescriptiveQuestion(
   const sourceUrl = displayProvenanceOf(evidence[0])?.url;
   if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
     answer, source: "rag", sourceUrl,
-    toneCompliant: validated.toneCompliant, ...ragObservation("player", question, validated),
+    toneCompliant: validated.toneCompliant, ...observation,
   }, llm));
   await deps.log({
     userId, question, questionNorm, matchPath: "rag", answer,
     inputTokens: llm.inputTokens, outputTokens: llm.outputTokens,
     toneCompliant: validated.toneCompliant,
-    ...ragObservation("player", question, validated),
+    ...observation,
   });
   return { status: 200, answer, source: "rag", remaining, sourceUrl };
 }
@@ -5658,6 +5657,28 @@ async function buildLiveTeamBlockForCandidate(
   }
 }
 
+// GROUNDED can describe the absence of a reason. Require the entire reply to
+// be an abstention: never discard an additional claim, quote or explanation.
+function onlyMissingMoveReason(answer: string): boolean {
+  const clauses = answer.normalize("NFC").replace(/\s+/gu, "").split(/[.!?。]+/u).filter(Boolean);
+  const missing = /^(?:(?:제공된|현재|해당)?(?:자료|문서|정보)(?:에는|에서는|에|에서|상|로는|만으로는))?(?:팀이동이나)?이적(?:에관한|의|한)?(?:구체적인|정확한)?(?:사유|이유|배경|원인)(?:이나원인)?[이가은는을를]?(?:없|기록되어있지않|명시되어있지않|나와있지않|확인할수없|알수없|알려지지않)(?:습니다|아요|어요)$/u;
+  const roster = /^(?:현재로스터기준)?[가-힣]{2,5}선수[는은][가-힣A-Z]{2,8}소속의(?:외야수|내야수|투수|포수)로등록되어있습니다$/u;
+  const caveat = /^(?:따라서)?(?:현재로서는)?이적의(?:배경이나원인|이유|사유)을(?:정확하게)?설명해드리기어렵습니다$/u;
+  const followup = /^(?:공식적인|공식|새로운)?(?:정보|자료)가(?:추가로)?확인되면(?:더자세히)?안내해드리겠습니다$/u;
+  return clauses.some(s => missing.test(s)) && clauses.every(s =>
+    missing.test(s) || roster.test(s) || caveat.test(s) || followup.test(s));
+}
+
+export function transferFallbackForResponse(
+  validated: ValidatedRagAnswer, numericQuestion: boolean, numericCount: number | null,
+  verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
+) {
+  if (!verifiedTransfer || numericQuestion || numericCount !== 0) return null;
+  const absent = validated.kind === "grounded" ? onlyMissingMoveReason(validated.answer)
+    : validated.kind === "insufficient" && validated.reason === "model_insufficient";
+  return absent ? selectTransferFallback(false, verifiedTransfer) : null;
+}
+
 export function selectTransferFallback(
   numericQuestion: boolean,
   verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
@@ -5769,16 +5790,14 @@ async function answerTeamRagQuestion(
   const validated = validateRagResponse(llm.text, {
     maxChars: RAG_ANSWER_MAX_CHARS,
   });
-  if (validated.kind !== "grounded") {
+  const observation = ragObservation("team", question, validated);
+  const fallback = transferFallbackForResponse(validated, numericQuestion, observation.ragQuestionNumericCount, verifiedTransfer);
+  if (validated.kind !== "grounded" || fallback) {
     // 근거로 답을 못 만들었다(근거 밖 숫자 포함 또는 여러 chunk 조합). 재호출 없이 종결한다.
     // 수치 질문이었으면 "순위표에서 보세요" 안내가 정확한 다음 행동이다.
     // ⚠️ 비수치 실패는 `BLOCKED_ANSWER` 가 아니다 (삼순 2026-08-08 ①). 유저는 구단을
     //   정확히 물었고 우리가 근거로 답을 못 만든 것이다 — "야구 이야기만 답할 수 있어요" 는
     //   질문을 탓하는 말이다.
-    // Keep grounded answers and all validation failures intact. Only an explicit
-    // lack of evidence may use a separately sourced, verified move.
-    const fallback = validated.kind === "insufficient" && validated.reason === "model_insufficient"
-      ? selectTransferFallback(numericQuestion, verifiedTransfer) : null;
     const answer = fallback?.answer ?? (numericQuestion ? TEAM_STAT_HOLD_ANSWER : renderRagHold(validated));
     const matchPath: MatchPath = numericQuestion || fallback ? "history_hold" : "unsure";
     const attribution = fallback ? { sourceUrl: fallback.sourceUrl } : {};
@@ -5786,12 +5805,12 @@ async function answerTeamRagQuestion(
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다.
     if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
-      answer, source: matchPath, ...attribution, ...ragObservation("team", question, validated),
+      answer, source: matchPath, ...attribution, ...observation,
     }, llm));
     await deps.log({
       userId, question, questionNorm, matchPath, answer,
       inputTokens: llm.inputTokens, outputTokens: llm.outputTokens,
-      ...ragObservation("team", question, validated),
+      ...observation,
     });
     return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
@@ -5799,14 +5818,14 @@ async function answerTeamRagQuestion(
   const sourceUrl = displayProvenanceOf(evidence[0])?.url;
   if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
     answer, source: "team_rag", sourceUrl,
-    toneCompliant: validated.toneCompliant, ...ragObservation("team", question, validated),
+    toneCompliant: validated.toneCompliant, ...observation,
   }, llm));
   // `team_rag` 로 기록한다 — 선수·공식 RAG 와 섞이면 구단 전수 감사가 불가능하다.
   await deps.log({
     userId, question, questionNorm, matchPath: "team_rag", answer,
     inputTokens: llm.inputTokens, outputTokens: llm.outputTokens,
     toneCompliant: validated.toneCompliant,
-    ...ragObservation("team", question, validated),
+    ...observation,
   });
   return { status: 200, answer, source: "team_rag", remaining, sourceUrl };
 }
