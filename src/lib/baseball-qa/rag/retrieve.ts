@@ -579,7 +579,9 @@ export function selectEvidence(rows: RagEvidence[]): RagEvidence[] {
 }
 
 /** `rankEvidenceByQuery` 가 상위 N 절단 앞에서 돌리는 근거 변환기. 빈 문자열이면 탈락. */
-export type EvidenceProjector = (row: RagEvidence) => string;
+export type EvidenceProjector = ((row: RagEvidence) => string) & {
+  prioritizes?: (content: string) => boolean;
+};
 
 // Same exclusion before retrieval, in untrusted excerpts, and before storage.
 export function isPrivatePlayerTopic(text: string): boolean {
@@ -608,9 +610,9 @@ export function isPrivatePlayerTopic(text: string): boolean {
  * ⚠️ 이 함수는 **상위 6건 cap 앞**에서 불려야 한다(`rankEvidenceByQuery` 의 `project` 인자).
  *   cap 뒤에 걸면 rank 7 이하의 clean 소개 근거를 영원히 못 본다(삼순 2026-08-16 P1-a).
  */
-export const projectPlayerDescriptiveRow = (row: RagEvidence, nicknameContext = false, event?: (sentence: string) => string): string => {
+export const projectPlayerDescriptiveRow = (row: RagEvidence, nicknameContext = false, event?: ((sentence: string) => string) & { focus: (text: string) => boolean }): string => {
   if (isPrivatePlayerTopic(row.sectionPath)) return "";
-  const sanitized = sanitizeEvidenceContent(row.content, row);
+  const sanitized = sanitizeEvidenceContent(row.content, row, event ? 4 * RAG_EVIDENCE_MAX_CHARS : undefined);
   if (!event && sanitized.length < 20) return "";
   return projectPlayerDescriptiveContent(sanitized, row, nicknameContext, event);
 };
@@ -725,7 +727,7 @@ function evidenceSourceKindOf(row: RagEvidence): RagDocumentSourceKind | null {
   return null;
 }
 
-function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nicknameContext: boolean, event?: (sentence: string) => string): string {
+function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nicknameContext: boolean, event?: ((sentence: string) => string) & { focus: (text: string) => boolean }): string {
   if (isPlayerDescriptiveRecordSection(row.sectionPath)) return "";
   // 🔴 원문 그대로 문장 분해한다. 전처리로 숫자를 지우고 검사하면 그 자리의 규모 추론이
   //   살아남는다(`홈런(276개)을 쳤다` → `홈런을 쳤다`). 사건 질문만 구획·사생활 검사 후
@@ -763,6 +765,18 @@ function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nick
       continue;
     }
     if (isDescriptiveSentence(part)) clean.push(part);
+  }
+  if (event) {
+    // Keep the order of the contrast after the first matching sentence.
+    // Fill remaining space with earlier context without clipping a negation.
+    const start = clean.findIndex(event.focus);
+    const ordered = start > 0 ? [...clean.slice(start), ...clean.slice(0, start)] : clean;
+    let result = "";
+    for (const sentence of ordered) {
+      const next = result ? `${result} ${sentence}` : sentence;
+      if (next.length <= RAG_EVIDENCE_MAX_CHARS) result = next;
+    }
+    return result;
   }
   return clean.join(" ").replace(/\s+/g, " ").trim().slice(0, RAG_EVIDENCE_MAX_CHARS);
 }
@@ -1247,7 +1261,7 @@ export function buildRagLlmRequest(
   const scopedSystemPrompt = checkReason ? `${systemPrompt}\n${reasonContract}` : interpretationSummary
     ? `${systemPrompt}\n${OFFICIAL_INTERPRETATION_APPLICATION_PROMPT}`
     : systemPrompt === RAG_SYSTEM_PROMPT && evidence.some(row => row.content.includes("〔수치 비공개〕"))
-      ? `${systemPrompt}\n〔수치 비공개〕는 복원하거나 인용하지 않는다. 후보·예상은 수상 사실이 아니다.` : systemPrompt;
+      ? `${systemPrompt}\n〔수치 비공개〕는 복원하거나 인용하지 않는다. 기록 수치·배수·순위는 쓰지 않는다. 후보·예상은 수상 사실이 아니다. 질문한 경기의 직접 근거를 우선한다. 대조되는 시기별 성과를 구분하고 징크스라는 단어만으로 부진을 추정하지 않는다.` : systemPrompt;
   sections.push(`질문: ${question}`);
   return {
     systemInstruction: { parts: [{ text: recordbook ? `${RECORDBOOK_PROMPT}\n${extras.allowRecordbookGeneral ? RECORDBOOK_GENERAL_PROMPT : "non_record/GENERAL은 이 요청에서 허용하지 않는다."}` : extras.definition ? `${systemPrompt}\n${STAT_DEFINITION_PROMPT}`
@@ -2379,6 +2393,9 @@ export function rankEvidenceByQuery(
     // ⚠️ 여기서 cap 을 걸지 않는다 — 시점 다양성 선택이 상위 N **밖**의 올해 문서를
     //   끌어올려야 하므로, 절단은 다양성 선택이 한다(순서는 그대로 유지된다).
   }
+  // Stable partition within the locked source grade before the evidence cap.
+  const prioritizes = projector.prioritizes;
+  if (prioritizes) survivors.sort((a, b) => Number(prioritizes(b.content)) - Number(prioritizes(a.content)));
   return currentSeason === undefined
     ? survivors.slice(0, RAG_EVIDENCE_LIMIT)
     : pickWithSeasonDiversity(survivors, RAG_EVIDENCE_LIMIT, currentSeason, target);

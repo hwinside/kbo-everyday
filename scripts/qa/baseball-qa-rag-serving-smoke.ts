@@ -319,6 +319,24 @@ async function run(): Promise<void> {
     const result = await answerQuestion("u1", "문보경 왜 불곰이야", deps);
     assert.deepEqual([calls, result.source], [0, "unsure"]);
   }
+  // Numeric sentences on either side of a contrast must survive together.
+  for (const [question, content, clue] of [
+    ["문보경 홀수해 징크스", "2021년부터 홀수해 징크스가 있다. 홀수해에는 OPS .850으로 좋은 성적을 올렸다. 그러나 짝수해에는 2승에도 못 미쳤다. 2022년 이혼 의혹이 있었다.", /홀수해에는.*좋은 성적.*짝수해에는.*못 미쳤다/],
+    ["문보경 개막전 징크스", "2016년 개막전에 평균자책점 9.00을 기록하며 징크스가 이어졌다. 그러나 2022년에 6이닝을 던지며 극복했다.", /개막전.*극복했다/],
+    ["문보경 준플레이오프 활약", "다른 경기에서는 2개의 실책을 했다. ".repeat(50) + "10월 준플레이오프 1차전에서 적시타를 쳤다.", /^[^。.!?]*준플레이오프.*적시타/],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => rankEvidenceByQuery([
+      ...Array.from({ length: 7 }, () => ({ ...MOON_EVIDENCE, content: "이전 경기에서는 실책과 병살이 나왔던 아쉬운 날이다.", embedding: [1, 0] })),
+      { ...MOON_EVIDENCE, content, embedding: [0.8, 0.2] },
+    ], [1, 0], undefined, project), callRagLlm: async (_, rows) => {
+      seen = rows[0].content;
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    } });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, clue, question);
+    assert.doesNotMatch(seen, /\p{N}|이혼|의혹/u);
+  }
   // Narrative evidence never authorizes a date, even for unambiguous prose.
   for (const [question, content] of [
     ["문보경 플레이오프 언제 출전했어?", "문보경은 2023년 플레이오프에 출전했다."],

@@ -20,21 +20,25 @@ export function playerEventScope(question: string) {
   if (!topic || awards.length || games.length > 1 || /별명|별칭|닉네임|몇 개|몇 승|타율|평균자책|홈런 수|순위|등번호/u.test(question)) return null;
   const requested = question.match(YEAR) ?? [];
   if (requested.length > 1 || /언제|몇\s*(?:년|시즌)|어느\s*(?:해|시즌)|연도/u.test(question)) return null;
-  const project = (row: RagEvidence) => projectPlayerDescriptiveRow(row, false, raw => {
-    if (!raw.includes(topic)) return raw;
+  const focus = (text: string) => game ? text.match(GAME)?.includes(game) === true : text.includes(topic);
+  const transform = (raw: string) => {
+    // Both halves of a contrast matter, even when only the lead names the event.
+    const gamesInText = raw.match(GAME);
+    if (game && gamesInText && (gamesInText.length !== 1 || !focus(raw) || uncertain.test(raw))) return "";
     if (raw.includes(MASK)) return raw;
     const years = raw.match(YEAR) ?? [];
-    const year = years[0];
-    if (requested.length && (!year || years.length !== 1 || requested[0] !== year)) return "";
-    if (game && (raw.match(GAME)?.length !== 1 || raw.match(GAME)?.[0] !== game || uncertain.test(raw))) return "";
+    if (requested.length && (years.length || focus(raw)) && (years.length !== 1 || years[0] !== requested[0])) return "";
     if (!/\p{N}/u.test(raw)) return raw;
     // Keep surrounding prose, never a box score, a table or a magnitude claim.
-    if (/[|｜]|타율|평균자책|출루율|장타율|승률|OPS|WHIP/u.test(raw)) return "";
-    const caption = game && /(?:홈런|안타|탈삼진|호수비|끝내기|역전타)$/u.test(raw);
+    if (/[|｜]/u.test(raw)) return "";
+    const caption = game && focus(raw) && /(?:홈런|안타|탈삼진|호수비|끝내기|역전타)$/u.test(raw);
     if (!caption && !/(?:다|요|함)[.!?。]?$/u.test(raw)) return "";
     const sentence = mask(raw) + (caption ? " 장면입니다." : "");
     return sentence;
-  });
+  };
+  const sentence = Object.assign(transform, { focus });
+  const project = Object.assign((row: RagEvidence) => projectPlayerDescriptiveRow(row, false, sentence),
+    { prioritizes: focus });
   function unsafeAnswer(answer: string) {
     if (answer.includes(MASK)) return true;
     return AWARD.test(answer) || answer.includes("수상");
