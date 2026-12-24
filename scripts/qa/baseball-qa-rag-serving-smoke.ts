@@ -193,6 +193,82 @@ function makeDeps(overrides: Partial<QaDeps> = {}): {
 }
 
 async function run(): Promise<void> {
+  {
+    const { deps } = makeDeps({
+      loadPlayers: async () => [{ ...MOON, team: "KIA" }],
+      searchRag: async () => [MOON_EVIDENCE],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "문보경 선수는 케이아이티에이 소속 내야수입니다." }), inputTokens: 1, outputTokens: 1 }),
+    });
+    const answer = await answerQuestion("u1", "문보경", deps);
+    assert.match(answer.answer, /KIA 소속/);
+    assert.doesNotMatch(answer.answer, /케이아이/);
+    assert.match(projectPlayerDescriptiveRow({ ...MOON_EVIDENCE, content: "빠른 타구를 안정적으로 잡아내는 수비가 강점이다." }), /잡아내는/);
+  }
+
+  // A player match must never open a search channel for personal allegations.
+  for (const topic of ["이혼했어?", "불륜 의혹 알려줘", "학교 폭력", "학폭", "음주 운전", "폭행 사건", "도박 논란", "여자친구", "사생활", "가정 폭력", "성추행", "학.폭 사실이야?",
+    "부인 누구야", "사고쳤어?", "사건 알려줘", "술 마시고 운전", "벌금 받았어?", "학창시절에 친구 때렸어?"]) {
+    let calls = 0;
+    const denied = async (): Promise<never> => { calls++; throw new Error("must refuse before retrieval"); };
+    const { deps } = makeDeps({ searchRag: denied, callRagLlm: denied, callLlm: denied, enableNewsRag: true, searchNewsRag: denied, callNewsRagLlm: denied });
+    const result = await answerQuestion("u1", `문보경 ${topic}`, deps);
+    assert.deepEqual([calls, result.source], [0, "blocked"], topic);
+  }
+  {
+    const unsafe = "사생활에 대한 의혹으로 폭행 사건에 연루되었다는 소문이 있습니다.";
+    const { deps } = makeDeps({
+      searchRag: async () => [MOON_EVIDENCE, { ...MOON_EVIDENCE, content: unsafe }],
+      callRagLlm: async (_, rows) => {
+        assert.ok(rows.every(row => !row.content.includes("폭행")));
+        return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: unsafe }), inputTokens: 1, outputTokens: 1 };
+      },
+    });
+    const result = await answerQuestion("u1", "문보경 무슨 일 있었어?", deps);
+    assert.equal(result.source, "unsure");
+    assert.doesNotMatch(result.answer, /폭행/);
+  }
+  for (const [name, question, team, position, expected] of [
+    ["레이예스", "레이예스", "롯데", "외야수", /롯데.*외야수/],
+    ["세베리노", "세베리노", "두산", "야수", /두산.*야수/],
+    ["구자욱", "구자욱이 뭐야", "SSG", "외야수", /SSG.*외야수/],
+    ["이재현", "이재현은 몆번", "삼성", "내야수", /7번/],
+    ["박찬호", "박찬호는 삼성이야?", "두산", "내야수", /두산/],
+  ] as const) {
+    for (const rows of [[], [MOON_EVIDENCE]]) {
+      const { deps } = makeDeps({
+        loadPlayers: async () => [{ name, team, position, kboId: "55555", backNo: "7" }],
+        searchRag: async () => rows,
+        callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }),
+      });
+      const result = await answerQuestion("u1", question, deps);
+      assert.match(result.answer, expected, question);
+      assert.equal(result.sourceUrl, undefined);
+    }
+  }
+  {
+    const cause = "만화의 타조 꼬꼬를 닮아서 꼬꼬라는 별명이 붙었다.[4]";
+    const nearby = "경기 방송에서는 자막에 꼬꼬라고 쓰이는 경우가 많다.";
+    const project = (content: string) => projectPlayerDescriptiveRow({ ...MOON_EVIDENCE, content });
+    assert.match(project(cause), /타조/);
+    assert.doesNotMatch(project(cause), /[0-9]/);
+    assert.equal(project("지난 시즌 홈런을 30개나 때리며 활약하였다.[4]"), "");
+    assert.equal(project("기록에 따르면 [30]개의 홈런을 쳤다고 한다."), "");
+    for (const supported of [false, true]) {
+      let model = 0;
+      const { deps } = makeDeps({
+        searchRag: async () => [{ ...MOON_EVIDENCE, content: supported ? cause + " " + nearby : nearby }],
+        callRagLlm: async (_, rows) => {
+          model++;
+          assert.match(rows[0].content, /타조/);
+          assert.doesNotMatch(rows[0].content, /자막/);
+          return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "만화 속 타조 꼬꼬를 닮아서 붙은 별명입니다." }), inputTokens: 1, outputTokens: 1 };
+        },
+      });
+      const result = await answerQuestion("u1", "문보경은 왜 꼬꼬라고 불려", deps);
+      assert.deepEqual([result.source, model], supported ? ["rag", 1] : ["unsure", 0]);
+    }
+  }
+
   // Full pipeline: late single-player search, not a larger phrase allowlist.
   for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
     let searches = 0;

@@ -63,6 +63,7 @@ import {
   allowsNumericAnswer,
   composeRagAnswer,
   isDescriptivePlayerQuestion,
+  isPrivatePlayerTopic,
   RAG_ANSWER_MAX_CHARS,
   selectEvidence,
   projectPlayerDescriptiveRow,
@@ -5200,6 +5201,42 @@ function requiresFreshPlayerEvidence(question: string): boolean {
     /(?:1군|일군).*(?:왜|언제|안올|못올|올라올)|(?:왜|언제|안올|못올|올라올).*(?:1군|일군)/u.test(q);
 }
 
+// Screen before the durable response and log, not just at display time.
+function screenPlayerPrivacy(result: ValidatedRagAnswer): ValidatedRagAnswer {
+  return result.kind === "grounded" && isPrivatePlayerTopic(result.answer)
+    ? { kind: "insufficient", reason: "model_insufficient" } : result;
+}
+
+// Nickname usage and nickname origin are different claims. Rank only evidence
+// with an explicit cause in the same sentence, not a caption or adjacent fact.
+function nicknameOriginProjector(question: string): typeof projectPlayerDescriptiveRow | null {
+  const q = question.normalize("NFKC").replace(/[“”‘’'"「」]/gu, "");
+  if (!/왜|이유|유래|어쩌다|어째서|배경/u.test(q) || !/별명|별칭|애칭|불리|불려|부르|라고|라[고는]?\s*불/u.test(q)) return null;
+  const target = /([가-힣A-Za-z]+?)(?:이?라고|이?라\s*불|이?라는\s*별명)/u.exec(q)?.[1];
+  return row => projectPlayerDescriptiveRow(row).split(/(?<=[.!?。])\s+/u)
+    .filter(sentence => (!target || sentence.includes(target)) &&
+      /닮|비슷|때문|유래|따서|따온|에서\s*나온|본떠|합쳐|줄여|에서\s*비롯|붙여진|붙었다|생겼다|라서|로부터/u.test(sentence) &&
+      (target || /별명|별칭|애칭|불리|불렸/u.test(sentence)))
+    .join(" ");
+}
+
+// Only answer closed roster fields for a uniquely identified player. Do not
+// turn an unanswered biography, historical fact or comparison into a profile.
+function rosterReply(question: string, player?: PlayerRef): string | null {
+  if (!player?.team) return null;
+  const q = normalizeKey(question).replace(/[?!？.,~]/gu, "");
+  const name = normalizeKey(player.name);
+  if (!q.startsWith(name)) return null;
+  const ask = q.slice(name.length).replace(/^(?:은|는|이가|이|가)/u, "");
+  if (/^(?:등번호|(?:등번호)?(?:몇|몆)번)(?:이야|야|인가요|이니|알려줘)?$/u.test(ask)) {
+    return player.backNo && /^\d{1,3}$/u.test(player.backNo)
+      ? `${player.name} 선수의 등번호는 ${player.backNo}번입니다.` : null;
+  }
+  const team = ask.replace(/(?:소속)?(?:이야|야|인가요|맞아|이니|니)$/u, "");
+  if (!isBareTeamName(team) && !/^(?:뭐야|누구|누구야|어느팀|어디팀|소속|포지션)?$/u.test(ask)) return null;
+  return `${player.name} 선수는 ${player.team} 소속${player.position ? ` ${player.position}` : ""}입니다.`;
+}
+
 async function answerPlayerDescriptiveQuestion(
   userId: string,
   question: string,
@@ -5210,7 +5247,10 @@ async function answerPlayerDescriptiveQuestion(
   extras: RagLlmExtras,
   numericQuestion: boolean,
   verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
+  rosterAnswer?: string | null,
 ): Promise<QaResult | null> {
+  const originProject = nicknameOriginProjector(question);
+  const project = originProject ?? projectPlayerDescriptiveRow;
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
     return { status: 200, answer: SYSTEM_ERROR_ANSWER, source: "error", remaining };
@@ -5232,7 +5272,7 @@ async function answerPlayerDescriptiveQuestion(
     //   자르기 **전**에 적용돼야 rank 7 이하의 clean 소개 근거가 도달한다(삼순 P1-a).
     //   여기서 반환값에 후처리로 걸면 이미 잘린 6건만 보게 되어 계약이 깨진다.
     //   등급 단일화·명분없는 근거 탈락·상위 N 은 projection 경로 안에 그대로 들어있다.
-    const searched = await deps.searchRag!(candidate, question, projectPlayerDescriptiveRow);
+    const searched = await deps.searchRag!(candidate, question, project);
     // 🔴 그리고 경계에서 **한 번 더** 걱맞다. seam 안 projection 은 rank 7 도달을 위한 것이고,
     //   이 재적용은 **정제되지 않은 근거가 LLM 에 닿지 않는다**는 불변을 지키기 위한 것이다.
     //   `searchRag` 구현체가 projector 를 무시해도(다른 배선·미래 구현) 지시문·수치 chunk 가
@@ -5240,7 +5280,7 @@ async function answerPlayerDescriptiveQuestion(
     evidence = [];
     let boundaryGrade: RagEvidence["sourceGrade"] | null = null;
     for (const row of searched) {
-      const content = projectPlayerDescriptiveRow(row);
+      const content = project(row);
       if (content.length < 20) continue;
       if (boundaryGrade === null) boundaryGrade = row.sourceGrade;
       else if (row.sourceGrade !== boundaryGrade) continue;
@@ -5273,6 +5313,10 @@ async function answerPlayerDescriptiveQuestion(
   //   roster 블록 + 직전 턴 + 숫자 근거없음 프롬프트 계약을 갖는다. 어떤 질문(정정·
   //   복합·서술 포함)이든 LLM 이 블록 데이터 안에서 답하고, 모르는 건 모른다고 말하는
   //   것이 unsure 상용구보다 낫다("잘못을 지적하니 모르겠다고 나오는 건 더 문제").
+  if (!evidence.length && originProject) {
+    return settleThroughDurableBoundary({ source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
+      { userId, question, questionNorm, remaining, deps });
+  }
   if (evidence.length === 0) return null;
 
   // ── durable LLM 경계 (일반 LLM 경로와 동일 계약) ──────────────────────────
@@ -5316,8 +5360,16 @@ async function answerPlayerDescriptiveQuestion(
     }
   }
 
-  const validated = validateRagResponse(llm.text);
+  const parsed = validateRagResponse(llm.text);
+  const validated = screenPlayerPrivacy(parsed);
   const observation = ragObservation("player", question, validated);
+  if (rosterAnswer && validated.kind === "insufficient" && validated.reason === "model_insufficient") {
+    const final: StoredQaFinal = { answer: rosterAnswer, source: "kbo_structured", ...observation };
+    if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal(final, llm));
+    await deps.log({ userId, question, questionNorm, matchPath: final.source, answer: rosterAnswer,
+      inputTokens: llm.inputTokens, outputTokens: llm.outputTokens, ...observation });
+    return { status: 200, answer: rosterAnswer, source: final.source, remaining };
+  }
   const fallback = transferFallbackForResponse(validated, numericQuestion, observation.ragQuestionNumericCount, verifiedTransfer);
   if (validated.kind !== "grounded" || fallback) {
     // 저장 실패는 throw 전파 — 재처리는 ambiguous 경로로 fail-close 되어 재호출이 없다.
@@ -5335,7 +5387,9 @@ async function answerPlayerDescriptiveQuestion(
     });
     return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
-  const answer = composeRagAnswer(validated.answer, evidence[0]);
+  const body = candidate.team === "KIA"
+    ? validated.answer.replace(/케이\s*아이\s*(?:티|이)?\s*에이/gu, candidate.team) : validated.answer;
+  const answer = composeRagAnswer(body, evidence[0]);
   // 본문에는 표시명만 들어간다. 링크는 payload 로 실어 클라가 그 문구에 앵커를 씌운다.
   // allowlist 밖이면 null — payload 에도 링크를 싣지 않는다.
   const sourceUrl = displayProvenanceOf(evidence[0])?.url;
@@ -5818,9 +5872,10 @@ async function answerTeamRagQuestion(
   //
   // 재개 조건: 진술 관계를 검증할 수 있는 수단(구조화된 구단 연표 정본 등)이 생기면
   // 그때 숫자를 열면 된다. 휴리스틱으로는 다시 열지 않는다.
-  const validated = validateRagResponse(llm.text, {
+  const teamResult = validateRagResponse(llm.text, {
     maxChars: RAG_ANSWER_MAX_CHARS,
   });
+  const validated = screenPlayerPrivacy(teamResult);
   const fallback = transferFallbackForResponse(validated, numericQuestion, numericTokenCount(question), verifiedTransfer);
   if (validated.kind !== "grounded" || fallback) {
     // 근거로 답을 못 만들었다(근거 밖 숫자 포함 또는 여러 chunk 조합). 재호출 없이 종결한다.
@@ -5953,7 +6008,8 @@ async function answerNewsRagQuestion(
   }
 
   // 숫자는 구단 tier2 와 동일하게 전면 HOLD 다(`numericEvidence` 미지정 = 기본값 금지).
-  const validated = validateRagResponse(llm.text, { maxChars: RAG_ANSWER_MAX_CHARS });
+  const newsResult = validateRagResponse(llm.text, { maxChars: RAG_ANSWER_MAX_CHARS });
+  const validated = screenPlayerPrivacy(newsResult);
   // A publication window cannot establish the event day. Keep tier2 numeric HOLD;
   // date omissions/unknown dates instead enter the existing verified supplement.
   const dateSupported = validated.kind === "grounded" && primaryNewsDateSupported(
@@ -6357,6 +6413,10 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     };
   }
 
+  if (isPrivatePlayerTopic(question) && mentionsAnyRosterName(question, players)) {
+    return settleThroughDurableBoundary({ source: "blocked", answer: BLOCKED_ANSWER }, null,
+      { userId, question, questionNorm, remaining, deps });
+  }
   const notation = fieldingNotationDefinition(question);
   if (notation) {
     await deps.log({ userId, question, questionNorm, matchPath: "dictionary", answer: notation, inputTokens: null, outputTokens: null });
@@ -7588,6 +7648,12 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     const player = players.find(p => p.kboId === injuryPlayer.entityId);
     return player ? transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question), reason) : null;
   };
+  const rosterAnswer = latePlayer && rosterReply(question, players.find(p => p.kboId === latePlayer.entityId));
+  const sendRoster = (answer: string) => settleThroughDurableBoundary(
+    { source: "kbo_structured", answer }, answer, { userId, question, questionNorm, remaining, deps },
+  );
+  // A team confirmation or uniform number needs no narrative inference.
+  if (rosterAnswer && (resolveMentionedTeam(question) || /번|등번호/u.test(question))) return sendRoster(rosterAnswer);
   const holdPlayer = () => settleThroughDurableBoundary(
     { source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
     { userId, question, questionNorm, remaining, deps },
@@ -7722,9 +7788,9 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   if (latePlayer && !reservedPlayerQuestion(question)) {
     const answer = await answerPlayerDescriptiveQuestion(
       userId, question, questionNorm, latePlayer, remaining, deps,
-      { context: context ?? undefined, rosterBlock }, false,
+      { context: context ?? undefined, rosterBlock }, false, undefined, rosterAnswer,
     );
-    return answer ?? holdPlayer();
+    return answer ?? (rosterAnswer ? sendRoster(rosterAnswer) : holdPlayer());
   }
 
   // ③ 동일질문 캐시 (토큰 0). 맥락 의존 질문은 global 캐시를 read도 write도 하지 않는다
@@ -7960,7 +8026,9 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     return { status: 200, answer: final.answer, source: final.source, remaining };
   }
 
-  const validated = definitionFallback ?? validateLlmResponse(llm.text, question, context);
+  const genericResult = definitionFallback ?? validateLlmResponse(llm.text, question, context);
+  const validated = injuryPlayer && genericResult.kind === "answer" && genericResult.answer && isPrivatePlayerTopic(genericResult.answer)
+    ? { kind: "blocked" as const } : genericResult;
   if (validated.kind === "blocked") {
     // 저장 실패는 throw 전파 — 재처리는 ambiguous 경로로 fail-close 되어 재호출이 없다.
     if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({ answer: BLOCKED_ANSWER, source: "blocked" }, llm));
