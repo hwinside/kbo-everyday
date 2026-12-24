@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { isBaseballGeniusToneCompliant } from "../../src/lib/baseball-qa/tone";
 import { answerQuestion, teamIdOfCanonical, type QaDeps } from "../../src/lib/baseball-qa/pipeline";
-import { composeTeamRecordProvenance, resolveTeamRecordIntent, type StandingsRow } from "../../src/lib/baseball-qa/stats/team-record";
+import { composeTeamRecordProvenance, resolveTeamRecordIntent, type TeamRecordsPayload, type StandingsRow } from "../../src/lib/baseball-qa/stats/team-record";
 const now = Date.parse("2026-11-18T02:30:00Z");
 const teamId = teamIdOfCanonical("LG")!;
 const row: StandingsRow = { teamId, teamName: "LG", wins: 78, losses: 61, draws: 5, games: 144, winRate: .561, gamesBehind: 0, ranking: 1 };
-async function ask(question: string, rows = [row], metadata: { season?: number; fetchedAt?: string } = { season: 2026, fetchedAt: "2026-11-18T02:25:00Z" }) {
+async function ask(question: string, rows = [row], metadata: { season?: number; fetchedAt?: string } = { season: 2026, fetchedAt: "2026-11-18T02:25:00Z" }, records?: TeamRecordsPayload) {
   let calls = 0; const logs: string[] = []; const loggedAnswers: string[] = [];
   const deps = {
     loadGlossary: async () => [], loadPlayers: async () => [],
@@ -18,7 +18,7 @@ async function ask(question: string, rows = [row], metadata: { season?: number; 
     searchRag: async () => [],
     fetchTeamRecord: {
       fetchStandings: async () => { calls++; return { rows, ...metadata }; },
-      fetchTeamRecords: async () => ({ season: 2026, batting: [], pitching: [] }),
+      fetchTeamRecords: async () => records ?? ({ season: 2026, batting: [], pitching: [] }),
     },
   } as unknown as QaDeps;
   const result = await answerQuestion("qa-team-metrics", question, deps);
@@ -27,6 +27,31 @@ async function ask(question: string, rows = [row], metadata: { season?: number; 
   return { result, calls, logs };
 }
 async function main() {
+  const clubs = Array.from({ length: 10 }, (_, i) => ({ teamId: i + 1, slug: `club-${i}` }));
+  const batting = clubs.map((club, i) => ({ ...club, hr: [12, 15, 12, 13, 1, 0, 4, 8, 6, 7][i] }));
+  const pitching = clubs.map((club, i) => ({ ...club, era: ["4.11", "3.00", "5.70", "5.16", "6.00", "4.99", "5.80", "6.12", "4.76", "7.00"][i] }));
+  const data = { batting, pitching, season: 2026, fetchedAt: new Date(now - 1000).toISOString() };
+  const rank = async (q: string, records: TeamRecordsPayload = data) =>
+    (await ask(q, [row, { ...row, teamId: teamIdOfCanonical("SSG")!, teamName: "SSG", ranking: 6 }], undefined, records)).result;
+  for (const [q, expected] of [["LG 홈런 몇 위", "LG 팀 홈런은 10개 구단 중 공동 3위(12개)입니다."],
+    ["SSG 팀 평균자책점 순위", "SSG 팀 평균자책점은 10개 구단 중 5위(5.16)입니다."]]) {
+    const result = await rank(q);
+    assert.ok(result.answer.startsWith(expected), result.answer);
+    assert.ok(result.answer.includes("앱 팀기록") && !result.answer.includes("앱 순위표"));
+  }
+  assert.equal((await ask("LG 홈런 몇 위", [], undefined, data)).calls, 0, "independent of standings");
+  assert.match((await rank("LG 순위와 팀 홈런 수")).answer, /LG 순위는 1위입니다.\nLG 팀 홈런은 12입니다/);
+  assert.match((await rank("LG 팀 홈런 순위와 팀 평균자책점 순위")).answer, /공동 3위.*\nLG 팀 평균자책점은 10개 구단 중 2위/);
+  assert.equal((await rank("SSG 팀 평균자책점 순위", { ...data, pitching: pitching.slice(0, 9) })).source, "history_hold");
+  for (const bad of [batting.slice(1), [...batting.slice(0, 9), batting[0]],
+    ...[null, "", -1, 1.3, "NaN", false].map(hr => [...batting.slice(0, 9), { ...batting[9], hr }])]) {
+    assert.equal((await rank("LG 홈런 몇 위", { ...data, batting: bad })).source, "history_hold");
+  }
+  for (const overrides of [{ season: 2025 }, { fetchedAt: undefined }, { fetchedAt: new Date(now - 3600000).toISOString() }]) {
+    assert.equal((await rank("SSG 팀 평균자책점 순위", { ...data, ...overrides })).source, "history_hold");
+  }
+  assert.match((await rank("LG 순위")).answer, /LG 순위는 1위/);
+  assert.match((await rank("LG 팀 홈런 수")).answer, /LG 팀 홈런은 12입니다/);
   for (const q of ["LG 올해 몇 승 몇 패야?", "LG 몇 패 몇 승이야?", "LG 승리 수와 패배 수 알려줘"]) {
     const { result, calls, logs } = await ask(q);
     console.log(JSON.stringify({ question: q, answer: result.answer, source: result.source }));

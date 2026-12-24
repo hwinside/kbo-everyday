@@ -138,6 +138,8 @@ import {
   composeTeamPairAnswer,
   composeTeamRecordAnswer,
   composeTeamRecordProvenance,
+  resolveTeamMetricRank,
+  rankedTeamMetrics,
   isTeamPairMetric,
   isTeamScoreQuestion,
   kstSeasonOf,
@@ -6812,7 +6814,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     }
   }
 
-  // 선수 기록과 **같은 계약**으로 답한다 — 조회한 원값 그대로, 계산·추정 없음,
+  // 팀 지표 순위만 10구단 표시값으로 비교한다. 나머지는 조회한 원값 그대로,
   // 없으면 답하지 않음, LLM 미경유. 조회 실패는 static 폴백 없이 fail-close 한다.
   if (route === "team_record") {
     const settleTeam = async (answer: string, matchPath: MatchPath): Promise<QaResult> => {
@@ -6914,16 +6916,28 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       //   수치를 다시 답하려면 tier2 가 아니라 구조화 정본을 붙여야 한다.
       return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
     }
+    const ranked = rankedTeamMetrics(question, intent.metrics);
     let standings: Awaited<ReturnType<TeamRecordFetchers["fetchStandings"]>>;
     let records: Awaited<ReturnType<TeamRecordFetchers["fetchTeamRecords"]>>;
     try {
       [standings, records] = await Promise.all([
-        deps.fetchTeamRecord.fetchStandings(),
+        ranked.length ? { rows: [] } : deps.fetchTeamRecord.fetchStandings(),
         deps.fetchTeamRecord.fetchTeamRecords(),
       ]);
     } catch {
       // 조회 실패를 "기록 없음"으로 둔갓하지 않는다 — 재시도 가능한 실패다.
       return settleTeam(SYSTEM_ERROR_ANSWER, "error");
+    }
+    if (ranked.length) {
+      if (ranked.length + 1 !== intent.metrics.length) return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+      const now = (deps.now ?? Date.now)();
+      const answers: string[] = [];
+      for (const metric of ranked) {
+        const result = resolveTeamMetricRank(metric, canonicalTeam, records, TEAM_ALIASES, now);
+        if (result.kind !== "ok") return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+        answers.push(composeTeamRecordAnswer(result));
+      }
+      return settleTeam(answers.join("\n") + composeTeamRecordProvenance(ranked, standings, records), "kbo_structured");
     }
     const outcomes = intent.metrics.map((metric) => ({
       metric, outcome: resolveTeamRecord(metric, canonicalTeam, standings.rows, records, teamIdOfCanonical),

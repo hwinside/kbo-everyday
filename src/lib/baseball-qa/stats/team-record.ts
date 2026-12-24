@@ -433,6 +433,59 @@ export function resolveTeamRecord(
   return { kind: "ok", team: canonicalTeam, label, value: String(raw) };
 }
 
+/** Keep an explicitly separate request like “LG 순위와 홈런 수” on the multi-value path. */
+export function rankedTeamMetrics(question: string, metrics: readonly TeamMetricKey[]): TeamMetricKey[] {
+  if (!metrics.includes("ranking")) return [];
+  const text = question.normalize("NFKC").toLowerCase();
+  const ranked = metrics.filter((metric) => TEAM_METRICS[metric].source !== "standings");
+  const first = text.match(/순위\s*(?:와|랑|하고|,|및)/);
+  if (first && !TEAM_PATTERNS.some(({ metric, pattern }) =>
+    ranked.includes(metric) && pattern.test(text.slice(0, first.index)))) return [];
+  const position = (key: TeamMetricKey) => text.search(TEAM_PATTERNS.find(({ metric }) => metric === key)!.pattern);
+  return ranked.sort((a, b) => position(a) - position(b));
+}
+
+/** Rank the displayed values, not the league standings or an inferred unrounded rate. */
+export function resolveTeamMetricRank(
+  metric: TeamMetricKey,
+  team: string,
+  records: TeamRecordsPayload,
+  clubs: readonly { canonical: string; teamId: number }[],
+  now: number,
+): TeamRecordOutcome {
+  const missing = { kind: "missing" } as const;
+  const def = TEAM_METRICS[metric];
+  const age = now - Date.parse(records.fetchedAt ?? "");
+  if (def.source === "standings" || records.season !== kstSeasonOf(now)
+    || !Number.isFinite(age) || age < 0 || age > LIVE_TEAM_BLOCK_MAX_AGE_MS) return missing;
+  const rows = records[def.source];
+  const remaining = new Set(clubs.map((c) => c.teamId));
+  const id = clubs.find((c) => c.canonical === team)?.teamId;
+  if (!id || remaining.size !== 10 || !Array.isArray(rows) || rows.length !== 10) return missing;
+
+  const values: number[] = [];
+  let target: string | undefined;
+  for (const row of rows) {
+    if (!row || !remaining.delete(row.teamId)) return missing;
+    const raw = row[metric];
+    if (typeof raw !== "string" && typeof raw !== "number") return missing;
+    const text = String(raw);
+    if (!/^(?:\d+|\d*\.\d+)$/.test(text)) return missing;
+    const value = Number(text);
+    if (!Number.isFinite(value) || (def.kind === "count" && !Number.isSafeInteger(value))
+      || (metric === "avg" && value > 1) || (metric === "ops" && value > 5)) return missing;
+    values.push(value);
+    if (row.teamId === id) target = text;
+  }
+  if (target === undefined) return missing;
+  const lower = metric === "era" || metric === "whip";
+  const score = Number(target);
+  const rank = 1 + values.filter((v) => lower ? v < score : v > score).length;
+  const tie = values.filter((v) => v === score).length > 1 ? "공동 " : "";
+  const unit = metric === "runs" ? "점" : def.kind === "count" ? "개" : "";
+  return { kind: "ok", team, label: def.label, value: `10개 구단 중 ${tie}${rank}위(${target}${unit})` };
+}
+
 /** 받침 유무로 은/는 를 가른다. `순위은` 같은 문장이 그대로 유저에게 간다. */
 function hasFinalConsonant(word: string): boolean {
   const last = word.trim().slice(-1);
