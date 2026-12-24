@@ -8,10 +8,14 @@ test("rendered article ignores chrome, hidden tables and volatile counters", asy
   try {
     const page = await browser.newPage();
     for (const n of [1, 42]) {
-      await page.setContent(`<nav>메뉴</nav><article><div>최근 수정 시각: ${n}</div>
-        <div>즐겨찾기 ${n}</div><button>편집</button><div hidden>접힌 표</div>
-        <p>구자욱 본문</p><footer>하단 안내</footer></article>`);
-      assert.equal(await page.evaluate(cdp.visibleArticle), "구자욱 본문");
+      await page.setContent(`<nav>메뉴</nav><div class="_6c7xLhr+"><div><h1>구자욱</h1>
+        <div>최근 수정 시각: 2026-12-24 00:00:${n}</div><div>${n}</div><div>편집 권한이 부족합니다. ACL</div><div>편집 요청닫기</div><div>토론역사</div></div>
+        <div><div hidden>접힌 표</div><p>소개와 프로필</p><h2><a id="s-1"></a>개요</h2>
+        <p>첫 문단</p><p>다음 문단</p><div>이 저작물은 CC BY-NC-SA</div></div></div><div>하단 안내</div>`);
+      const body = await page.evaluate<string>(cdp.visibleArticle);
+      assert.match(body, /소개와 프로필/);
+      assert.match(body, /첫 문단\n\n다음 문단/);
+      assert.doesNotMatch(body, /메뉴|수정|편집|토론|역사|접힌|하단|CC|[0-9]/);
     }
     await page.setContent("<div>메뉴</div>");
     assert.equal(await page.evaluate(cdp.visibleArticle), "");
@@ -118,4 +122,39 @@ test("child-only change and failed swap leave a recoverable complete generation"
   assert.deepEqual(mirror.read(root), old);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM backup").get()?.n, 0);
   mirror.close();
+});
+test("ledger parent URL and document metadata stay distinct through a child refresh", async () => {
+  const old = fixture();
+  const rows = old.rows.map((c) => ({
+    ...c,
+    metadata: { documentCanonicalUrl: c.meta.canonicalUrl },
+    meta: { ...c.meta, canonicalUrl: root },
+  }));
+  const s = { ...old, rows };
+  const wrong = rows.map((row, i) =>
+    i === rows.length - 1 ? { ...row, metadata: { documentCanonicalUrl: root + "/다른 문서" } } : row,
+  );
+  await assert.rejects(stage({ ...s, rows: wrong }, [page()], noCall), /identity/);
+  const updated = await stage(s, [page(), page(root + "/경력", "경력 추가".repeat(100))], async () =>
+    Array(768).fill(9),
+  );
+  assert.deepEqual(updated.rows[0], rows[0]);
+  assert.equal(updated.rows.at(-1)?.meta.canonicalUrl, root);
+  assert.equal(updated.rows.at(-1)?.metadata?.documentCanonicalUrl, root + "/경력");
+  assert.deepEqual(await stage(updated, [page()], noCall), updated);
+  const flat = rows.map(({ meta, content, contentChars, documentContentHash, vector }) => ({
+    meta,
+    content,
+    contentChars,
+    documentContentHash,
+    vector,
+  }));
+  assert.deepEqual(await stage({ ...s, rows: flat }, [page()], noCall), { ...s, rows: flat });
+});
+test("Postgres character counts include one code point per emoji", async () => {
+  const old = fixture();
+  const updated = await stage(old, [page(root, text + "⚾🏆")], async () => Array(768).fill(5));
+  const row = updated.rows[1];
+  assert.equal(row.contentChars, Array.from(row.content).length);
+  assert.deepEqual(await stage(updated, [page(root, text + "⚾🏆")], noCall), updated);
 });

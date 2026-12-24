@@ -58,7 +58,13 @@ export const DEFAULT_NAMU_CDP_URL = "http://127.0.0.1:9222";
 
 // Evaluated only in a disposable collection tab. Never read detached textContent.
 export const visibleArticle = String.raw`(() => {
-  const root = document.querySelector('article .wiki-content') ?? document.querySelector('article');
+  const first = document.querySelector('a[id="s-1"]');
+  const title = [...document.querySelectorAll('h1')].find(h => h.getClientRects().length);
+  let root = title?.parentElement;
+  while (root && first && !root.contains(first)) root = root.parentElement;
+  if (!first || !root || root === document.body || root === document.documentElement) {
+    root = document.querySelector('article .wiki-content') ?? document.querySelector('article');
+  }
   if (!root?.getClientRects().length) return '';
   for (const e of root.querySelectorAll('header,nav,aside,footer,button,[role="navigation"],[role="toolbar"],[aria-hidden="true"],.wiki-edit-section,.wiki-footer')) {
     e.style.setProperty('display','none','important');
@@ -66,8 +72,13 @@ export const visibleArticle = String.raw`(() => {
   const lines = root.innerText.split(/\r?\n/).map(s => s.trim());
   const end = lines.findIndex(s => /^(이 저작물은 CC|나무위키는 백과사전이)/.test(s));
   return lines.slice(0, end < 0 ? lines.length : end)
-    .filter(s => s && !/^(최근 수정 시각|마지막 수정 시각|즐겨찾기|즐겨찾는 사용자 수)(?:\s|:|$)|^(편집|역사|토론|역링크|RAW|문서 메뉴)$/.test(s))
-    .join('\n');
+    .filter((s,i) => {
+      if (/^편집 권한이 부족|^(?:편집(?: 요청)?(?:닫기)?)?토론역사$|^(편집 요청닫기|더 보기|\[\s*펼치기 · 접기\s*\])$/.test(s)) return false;
+      if (/^(최근 수정 시각|마지막 수정 시각|즐겨찾기|즐겨찾는 사용자 수)(?:\s|:|$)|^(편집(?: 요청)?|역사|토론|역링크|RAW|문서 메뉴)$/.test(s)) return false;
+      if (/^[\d,]+$/.test(s) && /^(최근|마지막) 수정 시각/.test(lines.slice(0,i).reverse().find(Boolean) ?? '')) return false;
+      return true;
+    })
+    .join('\n').replace(/\n{3,}/g,'\n\n').trim();
 })()`;
 
 export interface CdpFetchOptions {

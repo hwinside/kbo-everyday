@@ -14,7 +14,9 @@ import { RAG_EMBEDDING_DIM } from "../../../src/lib/baseball-qa/rag/contracts";
 import { fetchNamuDocumentViaCdp, type CdpFetchOptions } from "./fetch-namu-cdp";
 
 export const profile = `${RAG_EMBEDDING_MODEL}:document-v1:${RAG_EMBEDDING_DIM}`;
-type Row = PreparedChunk & { vector: number[] };
+import { corpusContentLength } from "../../../src/lib/baseball-qa/rag/corpus-loader";
+
+type Row = PreparedChunk & { vector: number[]; metadata?: { documentCanonicalUrl?: string } };
 // count must come from the active generation ledger, not the export's array length.
 export type Snapshot = { root: string; profile: string; count: number; rows: Row[] };
 type Page = { url: string; body: string; crawledAt: string };
@@ -35,7 +37,8 @@ function key(url: string) {
 
 // One approved URL at a time. The caller owns pacing; exceptions stop the batch.
 export async function collectPage(url: string, options: CdpFetchOptions): Promise<Page | null> {
-  if (!Number.isFinite(options.minIntervalMs) || options.minIntervalMs < 10_000) throw Error("unsafe interval");
+  if (!Number.isFinite(options.minIntervalMs) || options.minIntervalMs < 10_000)
+    throw Error("unsafe interval");
   const expected = key(url);
   const r = await fetchNamuDocumentViaCdp(url, { ...options, visibleBody: true });
   if (!r.ok) {
@@ -55,13 +58,35 @@ function identity(c: PreparedChunk) {
   const m = c.meta;
   return JSON.stringify([m.entityType, m.entityId, m.pageTitle, m.sectionPath, m.canonicalUrl]);
 }
+// In older exports canonical_url identifies the entity, not the indexed page.
+function documentKey(row: Row, root: string) {
+  const parent = key(root);
+  const canonical = key(row.meta.canonicalUrl);
+  const actual = row.metadata?.documentCanonicalUrl;
+  const section = `/w/${row.meta.sectionPath}`;
+  // Only recover a flattened child when sectionPath is the full child title.
+  const url =
+    actual !== undefined
+      ? key(actual)
+      : canonical === parent && section.startsWith(parent + "/")
+        ? section
+        : canonical;
+  if (
+    (canonical !== parent && canonical !== url) ||
+    (url !== parent && (!url.startsWith(parent + "/") || section !== url)) ||
+    (url === parent && section.startsWith(parent + "/"))
+  )
+    throw Error("invalid document identity");
+  return url;
+}
+
 function group(s: Snapshot) {
   if (!s.rows.length || s.count !== s.rows.length || s.profile !== profile) throw Error("invalid snapshot");
   const first = s.rows[0].meta;
   const docs = new Map<string, Row[]>();
   for (const c of s.rows) {
     const m = c.meta;
-    const url = key(m.canonicalUrl);
+    const url = documentKey(c, s.root);
     const rows = docs.get(url) ?? [];
     if (
       m.sourceGrade !== "tier2" ||
@@ -69,7 +94,7 @@ function group(s: Snapshot) {
       m.entityId !== first.entityId ||
       m.pageTitle !== first.pageTitle ||
       !c.content.trim() ||
-      c.contentChars !== c.content.length ||
+      c.contentChars !== corpusContentLength(c.content) ||
       contentHash(c.content) !== m.contentHash ||
       (rows.length &&
         (identity(rows[0]) !== identity(c) || rows[0].documentContentHash !== c.documentContentHash))
@@ -120,6 +145,7 @@ export async function stage(
       "full",
     );
     if (!p.ok) throw Error(p.reason);
+    for (const chunk of p.chunks) chunk.contentChars = corpusContentLength(chunk.content);
     guard(prior, p.chunks);
     if (prior[0].documentContentHash !== p.chunks[0].documentContentHash) changed.set(url, p.chunks);
   }
@@ -131,7 +157,7 @@ export async function stage(
   const rows: Row[] = [];
   const emitted = new Set<string>();
   for (const row of old.rows) {
-    const url = key(row.meta.canonicalUrl),
+    const url = documentKey(row, old.root),
       chunks = changed.get(url);
     if (!chunks) {
       rows.push(row);
@@ -145,7 +171,16 @@ export async function stage(
       vectors.set(k, vector);
       const meta = { ...c.meta };
       Reflect.deleteProperty(meta, "rawText");
-      rows.push({ ...c, meta, vector });
+      rows.push({
+        ...c,
+        meta,
+        vector,
+        metadata: {
+          documentCanonicalUrl:
+            row.metadata?.documentCanonicalUrl ??
+            "https://namu.wiki" + url.split("/").map(encodeURIComponent).join("/"),
+        },
+      });
     }
   }
   return { ...old, count: rows.length, rows };
