@@ -56,6 +56,20 @@ import { enforceInterval } from "./fetch-namu-browser";
 /** CDP endpoint 기본값 — adb forward 표준 포트. 환경변수/옵션으로 덮어쓴다. */
 export const DEFAULT_NAMU_CDP_URL = "http://127.0.0.1:9222";
 
+// Shared with the old-snapshot length check. Keep self-contained for CDP.
+export function cleanArticleText(text: string): string {
+  const lines = text.split(/\r?\n/).map(s => s.trim());
+  const end = lines.findIndex(s => /^(이 저작물은 CC|나무위키는 백과사전이)/.test(s));
+  return lines.slice(0, end < 0 ? lines.length : end)
+    .filter((s,i) => {
+      if (/^편집 권한이 부족|^(?:편집(?: 요청)?(?:닫기)?)?토론역사$|^(편집 요청닫기|더 보기|\[\s*펼치기 · 접기\s*\])$/.test(s)) return false;
+      if (/^(최근 수정 시각|마지막 수정 시각|즐겨찾기|즐겨찾는 사용자 수)(?:\s|:|$)|^(편집(?: 요청)?|역사|토론|역링크|RAW|문서 메뉴)$/.test(s)) return false;
+      if (/^[\d,]+$/.test(s) && /^(최근|마지막) 수정 시각/.test(lines.slice(0,i).reverse().find(Boolean) ?? '')) return false;
+      return true;
+    })
+    .join('\n').replace(/\n{3,}/g,'\n\n').trim();
+}
+
 // Evaluated only in a disposable collection tab. Never read detached textContent.
 export const visibleArticle = String.raw`(() => {
   const first = document.querySelector('a[id="s-1"]');
@@ -69,16 +83,27 @@ export const visibleArticle = String.raw`(() => {
   for (const e of root.querySelectorAll('header,nav,aside,footer,button,[role="navigation"],[role="toolbar"],[aria-hidden="true"],.wiki-edit-section,.wiki-footer')) {
     e.style.setProperty('display','none','important');
   }
-  const lines = root.innerText.split(/\r?\n/).map(s => s.trim());
-  const end = lines.findIndex(s => /^(이 저작물은 CC|나무위키는 백과사전이)/.test(s));
-  return lines.slice(0, end < 0 ? lines.length : end)
-    .filter((s,i) => {
-      if (/^편집 권한이 부족|^(?:편집(?: 요청)?(?:닫기)?)?토론역사$|^(편집 요청닫기|더 보기|\[\s*펼치기 · 접기\s*\])$/.test(s)) return false;
-      if (/^(최근 수정 시각|마지막 수정 시각|즐겨찾기|즐겨찾는 사용자 수)(?:\s|:|$)|^(편집(?: 요청)?|역사|토론|역링크|RAW|문서 메뉴)$/.test(s)) return false;
-      if (/^[\d,]+$/.test(s) && /^(최근|마지막) 수정 시각/.test(lines.slice(0,i).reverse().find(Boolean) ?? '')) return false;
-      return true;
-    })
-    .join('\n').replace(/\n{3,}/g,'\n\n').trim();
+  // These cards already exist in server HTML. Their links masquerade as
+  // section jumps. Match the repeated layout, not a vendor, domain or class.
+  const card = cell => {
+    const nested = cell.querySelectorAll('table');
+    if (nested.length !== 1) return false;
+    const rows = [...nested[0].rows];
+    const linkedRows = rows.filter(row => row.querySelector('a[href^="#s-"]'));
+    return rows.length >= 3 && rows.length <= 4 && linkedRows.length >= 2;
+  };
+  for (const table of root.querySelectorAll('table')) {
+    const rows = [...table.rows];
+    if (rows.length < 2 || rows.length > 4 || rows[0].cells.length !== 2 || rows[0].innerText.trim()) continue;
+    if (!rows[0].querySelector('a[href^="#s-"]')) continue;
+    // Narrow layouts stack the same slots vertically; unused slots can be empty.
+    const cells = rows.slice(1).flatMap(row => [...row.cells]);
+    const populated = cells.filter(cell => cell.innerText.trim());
+    if (cells.length >= 2 && cells.length <= 3 && populated.length && populated.every(card)) {
+      table.style.setProperty('display','none','important');
+    }
+  }
+  return (${cleanArticleText.toString()})(root.innerText);
 })()`;
 
 export interface CdpFetchOptions {

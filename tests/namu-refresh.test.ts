@@ -158,3 +158,55 @@ test("Postgres character counts include one code point per emoji", async () => {
   assert.equal(row.contentChars, Array.from(row.content).length);
   assert.deepEqual(await stage(updated, [page(root, text + "⚾🏆")], noCall), updated);
 });
+test("server-rendered rotating card groups do not change the article or hide real links", async () => {
+  const b = await chromium.launch();
+  try {
+    const p = await b.newPage();
+    const card = (n: number) => `<td><div><table><tbody>
+      <tr><td><a href="#s-4">추천 ${n}</a></td></tr>
+      <tr><td><a href="#s-1">${n}.example.org</a></td></tr>
+      <tr><td>설명 ${n}</td></tr></tbody></table></div></td>`;
+    const read = async (cards: string) => {
+      await p.setContent(`<article><h1>구자욱</h1><p>소개</p><a id="s-1"></a>
+        <table><tr><td><a href="#s-1">통산 기록</a></td><td><a href="https://example.org">example.org</a></td></tr></table>
+        ${cards}<p>경력</p></article>`);
+      return p.evaluate<string>(cdp.visibleArticle);
+    };
+    const clean = await read("");
+    const empty = "<tr><td><table><tr><td></td></tr></table></td></tr>";
+    assert.equal(
+      await read(
+        `<table><tr><td></td><td><a href="#s-1"><img alt=""></a></td></tr><tr>${card(1)}</tr>${empty}${empty}</table>`,
+      ),
+      clean,
+    );
+    assert.match(
+      await read(`<table><tr><td></td><td></td></tr><tr>${card(1)}${card(2)}</tr></table>`),
+      /추천 1/,
+    );
+    assert.match(clean, /통산 기록.*example.org/);
+    for (const n of [2, 3]) {
+      const cards = Array.from({ length: n }, (_, i) => card(i + n)).join("");
+      assert.equal(
+        await read(
+          `<table><tr><td></td><td><a href="#s-1"><img alt=""></a></td></tr><tr>${cards}</tr></table>`,
+        ),
+        clean,
+      );
+    }
+  } finally {
+    await b.close();
+  }
+});
+
+test("compare cleaned ledger text without relaxing 70% retention", async () => {
+  const old = fixture();
+  const prior = await stage(
+    old,
+    [page(root, text + "\n이 저작물은 CC BY-NC-SA 2.0 KR에 따라 이용할 수 있습니다.\n" + "하단".repeat(500))],
+    async () => Array(768).fill(1),
+  );
+  const fresh = (n: number) => page(root, "가".repeat(n));
+  await assert.rejects(stage(prior, [fresh(909)], noCall), /shrink/);
+  await stage(prior, [fresh(910)], async () => Array(768).fill(1));
+});

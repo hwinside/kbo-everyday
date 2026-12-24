@@ -11,7 +11,7 @@ export interface MirrorDB {
 import { contentHash, prepareTier2Chunks, type PreparedChunk } from "../../../src/lib/baseball-qa/rag/ingest";
 import { formatDocumentInput, RAG_EMBEDDING_MODEL } from "../../../src/lib/baseball-qa/rag/embed";
 import { RAG_EMBEDDING_DIM } from "../../../src/lib/baseball-qa/rag/contracts";
-import { fetchNamuDocumentViaCdp, type CdpFetchOptions } from "./fetch-namu-cdp";
+import { cleanArticleText, fetchNamuDocumentViaCdp, type CdpFetchOptions } from "./fetch-namu-cdp";
 
 export const profile = `${RAG_EMBEDDING_MODEL}:document-v1:${RAG_EMBEDDING_DIM}`;
 import { corpusContentLength } from "../../../src/lib/baseball-qa/rag/corpus-loader";
@@ -109,8 +109,12 @@ function group(s: Snapshot) {
 }
 function guard(old: Row[], next: PreparedChunk[]) {
   if (!next.length || identity(old[0]) !== identity(next[0])) throw Error("missing or mismatched document");
-  const size = (rows: PreparedChunk[]) => rows.reduce((n, c) => n + c.contentChars, 0);
-  if (size(next) < size(old) * 0.7) throw Error("document shrink >30%");
+  // Compare like with like, without changing the backup or inventing separators at 900-char splits.
+  const size = (rows: PreparedChunk[]) =>
+    corpusContentLength(cleanArticleText(rows.map((c) => c.content).join("\n")).replace(/\n/g, ""));
+  const before = size(old),
+    after = size(next);
+  if (!before || !after || after * 10 < before * 7) throw Error("document shrink >30%");
 }
 
 export async function stage(
