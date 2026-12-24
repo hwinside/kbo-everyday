@@ -133,6 +133,13 @@ def replay():
         assert snapshot() == original
         n = full
         f["next"].extend(tail)
+        # Wrong-dimension casts can abort the WASM runtime. Exercise native pgvector.
+        last = f["next"][-1]
+        vector = last["embedding"]
+        last["embedding"] = "[1]"
+        sql(swap(f), "expected 768 dimensions, not 1")
+        last["embedding"] = vector
+        assert snapshot() == original
         sql("""create function fail_delete() returns trigger language plpgsql as $$begin raise exception 'forced after activation'; end$$;
         create trigger stop_swap before delete on genius_rag_chunks for each row execute function fail_delete();""")
         sql(swap(f), "forced after activation")

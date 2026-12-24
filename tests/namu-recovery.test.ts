@@ -86,7 +86,6 @@ test("Namu: real migrations, guarded swap, rollback, backup integrity and permis
   await assert.rejects(swap(rows, 1, base, 3), /incomplete snapshot/);
   for (const change of [
     { content: rows[1].content + "!" },
-    { embedding: "[1]" },
     { embedding: undefined },
     { section_path: "test" },
     { metadata: { documentCanonicalUrl: root } },
