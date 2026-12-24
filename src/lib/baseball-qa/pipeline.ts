@@ -1,4 +1,5 @@
 import { transferFact, transferReasonHold } from "./roster/transfer-fact";
+import { nicknameMeaning, resemblanceReply } from "./nickname-meaning";
 import { fieldingNotationDefinition } from "./fielding-notation";
 import { scanTemporalRefs } from "./stats/season-record";
 import { BASEBALL_RULES_INTRO, BASEBALL_TERMS_INTRO, BASEBALL_LEAGUE_PROMPT } from "./topic-introduction";
@@ -5393,8 +5394,9 @@ async function answerPlayerDescriptiveQuestion(
     });
     return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
-  const body = candidate.team === "KIA"
-    ? validated.answer.replace(/케이\s*아이\s*(?:티|이)?\s*에이/gu, candidate.team) : validated.answer;
+  const resemblance = originProject && resemblanceReply(question, evidence[0].content);
+  const body = resemblance ?? (candidate.team === "KIA"
+    ? validated.answer.replace(/케이\s*아이\s*(?:티|이)?\s*에이/gu, candidate.team) : validated.answer);
   const answer = composeRagAnswer(body, evidence[0]);
   // 본문에는 표시명만 들어간다. 링크는 payload 로 실어 클라가 그 문구에 앵커를 씌운다.
   // allowlist 밖이면 null — payload 에도 링크를 싣지 않는다.
@@ -6423,6 +6425,9 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     return settleThroughDurableBoundary({ source: "blocked", answer: BLOCKED_ANSWER }, null,
       { userId, question, questionNorm, remaining, deps });
   }
+  const meaning = nicknameMeaning(question);
+  if (meaning) return settleThroughDurableBoundary({ source: "dictionary", answer: meaning }, meaning,
+    { userId, question, questionNorm, remaining, deps });
   const notation = fieldingNotationDefinition(question);
   if (notation) {
     await deps.log({ userId, question, questionNorm, matchPath: "dictionary", answer: notation, inputTokens: null, outputTokens: null });

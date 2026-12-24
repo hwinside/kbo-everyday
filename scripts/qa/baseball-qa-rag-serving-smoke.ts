@@ -299,6 +299,33 @@ async function run(): Promise<void> {
     assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
     assert.equal(result.source, "unsure");
   }
+  for (const [question, fact] of [
+    ["문학 차은우는 어떤 의미야?", /조병현.*외모/], ["택쪽이는 무슨 뜻?", /김택연.*금쪽이/],
+    ["호라웃이 무슨 뜻이야", /김호령.*마이크 트라웃/], ["갓드래곤워터가 뭐야", /신윤후.*신용수/],
+    ["김호령의 호라웃 뜻 알려줘", /김호령.*마이크 트라웃/], ["갓 드래곤 워터란?", /신윤후.*신용수/],
+  ] as const) {
+    let calls = 0;
+    const unexpected = async (): Promise<never> => { calls++; throw Error("unnecessary model"); };
+    const { deps } = makeDeps({ callLlm: unexpected, callRagLlm: unexpected, searchRag: unexpected });
+    const answer = await answerQuestion("u1", question, deps);
+    assert.match(answer.answer, fact, question);
+    assert.equal(answer.source, "dictionary");
+    assert.equal(calls, 0);
+  }
+  for (const question of ["김도영 호라웃 뜻", "호라웃 홈런 몇 개", "호라웃이랑 갓드래곤워터 비교", "호라웃 말고 다른 별명"]) {
+    const { deps } = makeDeps();
+    assert.notEqual((await answerQuestion("u1", question, deps)).source, "dictionary", question);
+  }
+  {
+    const { deps } = makeDeps({
+      searchRag: async () => [{ ...MOON_EVIDENCE, content: "별명은 또치. 닮았다고 해서 붙여졌는데, 본인은 부정하고 있다." }],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL,
+        answer: "공룡 캐릭터 또치를 닮아서 생긴 별명입니다." }), inputTokens: 1, outputTokens: 1 }),
+    });
+    const result = await answerQuestion("u1", "문보경 왜 또치야", deps);
+    assert.match(result.answer, /또치.*닮/);
+    assert.doesNotMatch(result.answer, /공룡|타조|캐릭터/);
+  }
   // Full pipeline: late single-player search, not a larger phrase allowlist.
   for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
     let searches = 0;
