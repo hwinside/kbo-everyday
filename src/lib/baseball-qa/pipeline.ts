@@ -5790,8 +5790,7 @@ async function answerTeamRagQuestion(
   const validated = validateRagResponse(llm.text, {
     maxChars: RAG_ANSWER_MAX_CHARS,
   });
-  const observation = ragObservation("team", question, validated);
-  const fallback = transferFallbackForResponse(validated, numericQuestion, observation.ragQuestionNumericCount, verifiedTransfer);
+  const fallback = transferFallbackForResponse(validated, numericQuestion, numericTokenCount(question), verifiedTransfer);
   if (validated.kind !== "grounded" || fallback) {
     // 근거로 답을 못 만들었다(근거 밖 숫자 포함 또는 여러 chunk 조합). 재호출 없이 종결한다.
     // 수치 질문이었으면 "순위표에서 보세요" 안내가 정확한 다음 행동이다.
@@ -5805,12 +5804,12 @@ async function answerTeamRagQuestion(
     // 폐기 관측을 envelope 에도 보존한다 (삼순 2026-08-16 ②) — store 성공 후 log 전 crash 시
     // 재생 경로가 관측을 null 로 덮어써 계측이 유실된다.
     if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
-      answer, source: matchPath, ...attribution, ...observation,
+      answer, source: matchPath, ...attribution, ...ragObservation("team", question, validated),
     }, llm));
     await deps.log({
       userId, question, questionNorm, matchPath, answer,
       inputTokens: llm.inputTokens, outputTokens: llm.outputTokens,
-      ...observation,
+      ...ragObservation("team", question, validated),
     });
     return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
@@ -5818,14 +5817,14 @@ async function answerTeamRagQuestion(
   const sourceUrl = displayProvenanceOf(evidence[0])?.url;
   if (deps.storeLlm) await deps.storeLlm(packStoredQaFinal({
     answer, source: "team_rag", sourceUrl,
-    toneCompliant: validated.toneCompliant, ...observation,
+    toneCompliant: validated.toneCompliant, ...ragObservation("team", question, validated),
   }, llm));
   // `team_rag` 로 기록한다 — 선수·공식 RAG 와 섞이면 구단 전수 감사가 불가능하다.
   await deps.log({
     userId, question, questionNorm, matchPath: "team_rag", answer,
     inputTokens: llm.inputTokens, outputTokens: llm.outputTokens,
     toneCompliant: validated.toneCompliant,
-    ...observation,
+    ...ragObservation("team", question, validated),
   });
   return { status: 200, answer, source: "team_rag", remaining, sourceUrl };
 }
