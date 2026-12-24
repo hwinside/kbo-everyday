@@ -20,6 +20,7 @@ import { observeQaDeps, type ClassifierObservation } from "./classifier-observat
 import { isTermOriginFollowup, isTermOriginQuestion, hasReportedTermUsage, unverifiedTermAnswer, isUnverifiedTermAnswer, termKnowledgeCacheKey, TERM_KNOWLEDGE_CACHE_VERSION } from "./term-knowledge";
 import { definitionContextFor, definitionWithEvidence, definitionNumericSource, isPlainStatExplanationRequest, isReferenceMeaningQuestion, isStatDefinitionQuestion, isStatPeriodFollowupQuestion, resolveStatDefinitionIntent, type StatDefinitionFrame, type StatDefinitionIntent } from "./stats/definition-intent";
 import { readStatDefinitionContext, type StatDefinitionContext } from "./stats/definition-context";
+import { individualRank } from "./stats/player-leaderboard";
 import { requestedOperation, isBareRankFollowup, unsupportedOperationScope, readRankRequestContext, renderAverageRank, renderRemainingGames, RANK_SCOPE_ANSWER, OPERATION_DATA_ANSWER, ELAPSED_DATA_ANSWER, type RankRequestContext } from "./stats/question-operation";
 import { readRankPlayerId } from "./stats/rank-request-context";
 import { asksTransferPeriod, transferPeriodAnswer, readTransferPeriodContext, type TransferPeriodContext, unresolvedRecordSubject, resolveCounterfactual, renderCounterfactual, COUNTERFACTUAL_INPUT_ANSWER, COUNTERFACTUAL_DATA_ANSWER, requiredAnswerCounter, hasPostseasonCutoff, asksTeamRecordSubscope } from "./stats/request-scope";
@@ -1222,6 +1223,7 @@ export interface QaDeps {
   agentFallback?: (input: ConversationInput, budgetMs: number) => Promise<FallbackAnswer | null>;
   /** Same complete snapshot as the app's ranking page; no per-player subset. */
   fetchBatterRanking?: () => Promise<ServedBatterSnapshot>;
+  fetchPlayerRanking?: (table: "pitcher" | "batter") => Promise<ServedBatterSnapshot>;
   loadGlossary: () => Promise<GlossaryEntry[]>;
   loadPlayers: () => Promise<PlayerRef[]>;
   getCache: (questionNorm: string) => Promise<string | null>;
@@ -4239,6 +4241,11 @@ async function answerRequestedOperation(
         answer: renderDraftAnswer(player.name, draft, { wantsDetail: true, wantsRank: true }),
       };
     }
+  }
+  if (deps.fetchPlayerRanking && /순위|랭킹|상위|탑|top|(?:몇|\d)\s*(?:위|등)/u.test(q) && !resolveCareerMetricIntent(question)) {
+    const rank = await individualRank(question, (deps.now ?? Date.now)(), TEAM_ALIASES,
+      picked ?? resolveNamedPlayerCandidate(question, players), deps.fetchPlayerRanking);
+    if (rank) return rank;
   }
   if (!operation) return null;
   // Existing supported career leaderboard contracts retain precedence.

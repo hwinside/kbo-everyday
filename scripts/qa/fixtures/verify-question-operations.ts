@@ -92,6 +92,49 @@ export async function verifyScalarRequestRouting(
 }
 
 export async function verifyQuestionOperations() {
+  for (const issue of ["stale", "future", "duplicate", "bad-number", "bad-id", "missing-qualification", "outage"]) {
+    const h = harness();
+    h.deps.fetchPlayerRanking = async () => {
+      const data = structuredClone(SNAPSHOT);
+      const row = data.rows[0];
+      if (issue === "outage") throw new Error("offline");
+      if (issue === "stale") data.updatedAt = new Date(NOW - 86_400_001).toISOString();
+      if (issue === "future") data.updatedAt = new Date(NOW + 1).toISOString();
+      if (issue === "duplicate") data.rows.push(row);
+      if (issue === "bad-number") row.hits = -1;
+      if (issue === "bad-id") row.player_key = "11111";
+      if (issue === "missing-qualification") delete row.qualifiedRate;
+      return data;
+    };
+    const reply = await answerQuestion("qa-ranking", issue === "missing-qualification" ? "타율 1위" : "안타 1위", h.deps);
+    assert.equal(reply.answer, OPERATION_DATA_ANSWER, issue);
+    assert.equal(h.calls.model, 0);
+  }
+  // Explicit current individual leaderboards; do not substitute team standings.
+  for (const [question, expected] of [
+    ["홈런 1위는 누구야?", /공동 1위 구자욱.*공동 1위 강민호/],
+    ["안타 3위", /3위 김현수/], ["타점 상위 2명", /강민호/], ["도루 순위", /구자욱/],
+    ["이번시즌 탈삼진 순위", /구자욱/], ["세이브 1위", /강민호/], ["다승 순위", /김현수/],
+    ["평균자책점 1위", /규정이닝.*김현수/], ["타율 1등 선수", /규정타석.*김현수/],
+    ["삼성 선수들의 홈런 순위", /삼성.*구자욱.*강민호/], ["김현수 홈런 순위", /김현수.*3위/],
+    ["현재 KBO 삼진 top 5", /타자.*투수/], ["삼성 라이온즈 타자 순위 탑10", /지표/],
+    ["홈런 2위", /공동.*2위/], ["김지찬 평균자책점 순위", /규정이닝 미달/],
+  ] as const) {
+    const h = harness();
+    h.deps.fetchPlayerRanking = async () => ({ updatedAt: AT, rows: SNAPSHOT.rows.map((r,i) => ({
+      ...r, hr:[9,9,7,6,5][i], hits:20-i, rbi:30-i, sb:10-i, so:80-i, saves:[9,10,8,7,6][i], wins:12-i, era:[3,4,2,1,5][i],
+    })) });
+    const result = await answerQuestion("qa-ranking", question, h.deps);
+    assert.match(result.answer, expected, `${question}: ${result.answer}`);
+    assert.equal(h.calls.model + h.calls.standings + h.calls.scalar, 0);
+  }
+  for (const q of ["팀 홈런 1위 어디야", "올해 홈런 제일 많이 친 팀이 어디야", "2026년 홈런 1위 팀은 어디야?", "통산 타율 1위 누구야?", "작년 홈런 순위", "올해 홈런 1위 예측", "2025년 탈삼진 순위", "삼성 순위"]) {
+    const h = harness(); let reads=0;
+    h.deps.fetchPlayerRanking = async () => { reads++; return SNAPSHOT; };
+    await answerQuestion("qa-ranking", q, h.deps);
+    assert.equal(reads,0,q);
+  }
+
   await verifyForeignScalarNames();
   const actualRoster = await loadRosterPlayers();
   const foreignPlayers = ["FP006", "AQ004", "FP003"].map((id) => {

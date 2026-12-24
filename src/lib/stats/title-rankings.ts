@@ -41,7 +41,8 @@ export function parseIP(ip: string | number): number {
  * 랭킹 페이지 useEffect의 filtered/sorted/withRank 로직을 그대로 옮긴 것 — 동작 동일.
  */
 export function rankByStat(rows: StatRow[], statKey: string): RankedRow[] {
-  const def = STAT_DEFS[statKey];
+  // Hits use the same counting-stat eligibility as the record room, without adding a badge.
+  const def = statKey === "hits" ? { key: "hits", type: "batter", higherIsBetter: true } : STAT_DEFS[statKey];
   if (!def || !Array.isArray(rows)) return [];
 
   const isRateStat = RATE_STATS.includes(statKey);
