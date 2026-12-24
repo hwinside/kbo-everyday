@@ -1,6 +1,6 @@
 /** Execute via the existing period-context gate. Reviewer-owned execution. */
 import assert from "node:assert/strict";
-import { isIndividualRankScope } from "../../../src/lib/baseball-qa/stats/player-leaderboard";
+import { individualRank, isIndividualRankScope } from "../../../src/lib/baseball-qa/stats/player-leaderboard";
 import { verifyForeignScalarNames } from "./verify-foreign-scalar-names";
 import { answerQuestion, HISTORY_HOLD_ANSWER, packStoredQaFinal, unpackStoredQaFinal, resolveNamedPlayerCandidate, type QaDeps, type LlmResult } from "../../../src/lib/baseball-qa/pipeline";
 import { selectContextTurn, type PreviousTurnRow } from "../../../src/lib/baseball-qa/context";
@@ -130,6 +130,7 @@ export async function verifyQuestionOperations() {
     ["제일 홈런 많이 친 타자 누군지 궁금해", /공동 1위 구자욱/], ["가장 방어율 낮은 투수", /1위 김현수/],
     ["가장 안타가 많은 선수가 누구야", /1위 구자욱/], ["홈런왕 순위 보여주세요", /3위 김현수/],
     ["도루 1위~3위", /3위 김현수/], ["평균자책 일등 누구였어", /김현수/], ["타점 최다 선수 이름", /구자욱/],
+    ["홈런 순위 3명", /^(?![\s\S]*(?:김지찬|양석환)).*공동 1위 구자욱.*공동 1위 강민호.*3위 김현수/],
     ["홈런 순위 5명", /양석환/], ["김현수 홈런 몇 등인지 궁금해", /3위/], ["현 시점 안타 일등인 사람", /구자욱/],
     ["타점 가장 많은 타자", /1위 구자욱/], ["삼성타율가장 높은선수", /삼성 선수 중.*공동 1위 구자욱/],
     ["지금 KBO에서 홈런 1위가 누구야?", /구자욱/], ["KBO 리그에서 투수 승리 선두 누구지", /1위 구자욱.*12승/],
@@ -159,7 +160,15 @@ export async function verifyQuestionOperations() {
     assert.match(result.answer, expected, `${question}: ${result.answer}`);
     assert.equal(h.calls.model + h.calls.standings + h.calls.scalar, 0);
   }
-  for (const q of ["타율 가장 낮은", "방어율 가장 높은", "가장 홈런 낮은 선수", "가장 타율 많은 타자", "선수 도루 가장", "지난달 시점 안타 일등", "삼성 타자 중에 신인 안타 1위", "삼성 타자 중에 오타니 홈런 1위", "타자 다승 순위", "투수 도루 1위", "타자 평균자책점 1위", "팀 승 순위", "통산 승리 선두", "홈런왕 예측", "삼성 구단 도루 순위", "이번달 홈런왕", "고척 홈런 1위", "신인 도루 순위", "포수 안타 순위", "좌타자 홈런 순위", "삼성 팀 홈런 1위", "홈런왕 예상", "도루왕 신인", "홈런왕 맞아?", "홈런 1위 도루 순위", "팀 홈런 1위 어디야", "올해 홈런 제일 많이 친 팀이 어디야", "2026년 홈런 1위 팀은 어디야?", "통산 타율 1위 누구야?", "작년 홈런 순위", "올해 홈런 1위 예측", "2025년 탈삼진 순위", "삼성 순위"]) {
+  // 진입 조건에서 먼저 걸러지더라도 슬롯 해석 자체가 최상급 없는 방향을 거부해야 한다.
+  let directionReads = 0;
+  const noDegree = await individualRank("홈런 많은 선수", NOW, [], null, async () => {
+    directionReads++;
+    return SNAPSHOT;
+  });
+  assert.equal(directionReads, 0, "홈런 많은 선수: 최상급 없이 기록 조회");
+  assert.equal(noDegree, null);
+  for (const q of ["홈런 많은 선수", "타율 가장 낮은", "방어율 가장 높은", "가장 홈런 낮은 선수", "가장 타율 많은 타자", "선수 도루 가장", "지난달 시점 안타 일등", "삼성 타자 중에 신인 안타 1위", "삼성 타자 중에 오타니 홈런 1위", "타자 다승 순위", "투수 도루 1위", "타자 평균자책점 1위", "팀 승 순위", "통산 승리 선두", "홈런왕 예측", "삼성 구단 도루 순위", "이번달 홈런왕", "고척 홈런 1위", "신인 도루 순위", "포수 안타 순위", "좌타자 홈런 순위", "삼성 팀 홈런 1위", "홈런왕 예상", "도루왕 신인", "홈런왕 맞아?", "홈런 1위 도루 순위", "팀 홈런 1위 어디야", "올해 홈런 제일 많이 친 팀이 어디야", "2026년 홈런 1위 팀은 어디야?", "통산 타율 1위 누구야?", "작년 홈런 순위", "올해 홈런 1위 예측", "2025년 탈삼진 순위", "삼성 순위"]) {
     const h = harness(); let reads=0;
     h.deps.fetchPlayerRanking = async () => { reads++; return SNAPSHOT; };
     await answerQuestion("qa-ranking", q, h.deps);
