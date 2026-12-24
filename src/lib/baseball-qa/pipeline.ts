@@ -140,7 +140,9 @@ import {
   composeTeamRecordProvenance,
   resolveTeamMetricRank,
   rankedTeamMetrics,
-  supportsTeamRankScope,
+  hasClearTeamRankScope,
+  conflictingTeamMetricRank,
+  TEAM_SEASON_NOTICE,
   TEAM_RANK_SCOPE_HOLD,
   LEAGUE_RANK_NOTICE,
   leagueRankLabel,
@@ -6832,13 +6834,17 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     // existing temporal scanner instead of introducing a second year grammar.
     const temporal = scanTemporalRefs(question);
     const currentSeason = kstSeasonOf(deps.now ? deps.now() : Date.now());
+    const intent = resolveTeamRecordIntent(question);
+    const isRank = intent.kind === "query" && intent.metrics.includes("ranking");
+    const metricRank = isRank && intent.metrics.some(m => TEAM_METRICS[m].source !== "standings");
     if (temporal.refTotal > 1 || temporal.pastDelta !== null
       || (temporal.explicitYear !== null && temporal.explicitYear !== currentSeason)
-      || temporal.recentRange || temporal.rangeMarker || temporal.seriesWord
+      || (isRank && /내년|내후년|다음\s*(?:해|시즌)|전년도|지난\s*시즌/.test(question))
+      || (!metricRank && (temporal.recentRange || temporal.rangeMarker)) || temporal.seriesWord
       || temporal.careerWord || temporal.debutScope !== "none") {
-      return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+      if (!isRank) return settleTeam(TEAM_STAT_HOLD_ANSWER, "history_hold");
+      return settleTeam(temporal.pastDelta === 1 ? "지난 시즌 팀 순위는 확인할 자료가 없습니다." : TEAM_RANK_SCOPE_HOLD, "history_hold");
     }
-    const intent = resolveTeamRecordIntent(question);
     const canonicalTeam = resolveMentionedTeam(question);
     // ── 두 구단 질문 (2026-08-16 삼순 NO-GO 반영) ──────────────────────────────
     //
@@ -6851,14 +6857,15 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     // 3개 이상은 열지 않는다(폐쇄집합 2 고정) — 열거 대상이 늘면 질문 의도가 모호해진다.
     const mentionedTeams = mentionedTeamCanonicals(question);
     let leagueNotice = "";
-    if (intent.kind === "query" && intent.metrics.includes("ranking")) {
+    let discloseSeason = false;
+    if (isRank) {
       const aliases = TEAM_ALIASES.filter(team => mentionedTeams.includes(team.canonical))
         .flatMap(team => [...team.shorts, ...team.nicks]);
-      if (!supportsTeamRankScope(question, intent.metrics, aliases, currentSeason)) {
-        if (intent.metrics.some(m => TEAM_METRICS[m].source !== "standings")) {
-          return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
-        }
-        leagueNotice = LEAGUE_RANK_NOTICE;
+      if (!hasClearTeamRankScope(question, intent.metrics, aliases, currentSeason)) {
+        if (metricRank) {
+          if (conflictingTeamMetricRank(question, intent.metrics, aliases)) return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
+          discloseSeason = true;
+        } else leagueNotice = LEAGUE_RANK_NOTICE;
       }
     }
     if (mentionedTeams.length === 2 && (intent.kind === "query" && intent.metric === "record" || /상대\s*전적|맞대결\s*전적/.test(question))) {
@@ -6959,7 +6966,9 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
         if (result.kind !== "ok") return settleTeam(TEAM_RANK_SCOPE_HOLD, "history_hold");
         answers.push(composeTeamRecordAnswer(result));
       }
-      return settleTeam(answers.join("\n") + composeTeamRecordProvenance(ranked, standings, records), "kbo_structured");
+      const listed = answers.join("\n");
+      const answer = discloseSeason ? `${records.season} 시즌 전체 기준, ${listed} ${TEAM_SEASON_NOTICE}` : listed;
+      return settleTeam(answer + composeTeamRecordProvenance(ranked, standings, records), "kbo_structured");
     }
     const outcomes = intent.metrics.map((metric) => ({
       metric, outcome: resolveTeamRecord(metric, canonicalTeam, standings.rows, records, teamIdOfCanonical),

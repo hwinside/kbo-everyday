@@ -441,9 +441,35 @@ export function leagueRankLabel(season?: number): string {
   return `${season && Number.isInteger(season) && season >= 1900 && season <= 9999 ? `${season} ` : ""}KBO 리그 순위`;
 }
 
-// Only metric ranks require a fully understood question. Consume recognized
-// spans rather than guessing every possible opponent, split, period or unsupported stat.
-export function supportsTeamRankScope(
+// An unparsed request ending is not a reason to withhold a valid season rank.
+// A different statistic is: never turn e.g. 피홈런 into 홈런 or 도루저지율 into 도루.
+export function conflictingTeamMetricRank(
+  question: string, metrics: readonly TeamMetricKey[], aliases: readonly string[],
+): boolean {
+  let words = question.normalize("NFKC").toLowerCase();
+  for (const alias of aliases) words = words.replaceAll(alias.toLowerCase(), " ");
+  const text = words.replace(/\s+/g, "");
+  // Check metric boundaries before removing spaces: 팀홈런 and 만루홈런 are not the same.
+  const separated = words.replace(/구단|팀/g, " ");
+  for (const { metric, pattern } of TEAM_PATTERNS) {
+    if (!metrics.includes(metric) || TEAM_METRICS[metric].source === "standings") continue;
+    for (const match of separated.matchAll(new RegExp(pattern.source, pattern.flags + "g"))) {
+      const left = separated.slice(0, match.index);
+      const right = separated.slice(match.index! + match[0].length);
+      if (/[가-힣a-z0-9]$/.test(left) || /^(?:당|률|율|비율|비중|성공|실패|저지|허용)/.test(right)) return true;
+    }
+  }
+  if (/피(?:홈[런란]|안타|타[율률]|출루율|장타율|ops|도루)|득점권|장타성안타|홈런당|도루(?:저지|성공|실패)|허용|삼진율|홈[런란](?:율|비율)|안타율|득점률/.test(text)) return true;
+  if (metrics.includes("so") && /(?<!탈)삼진/.test(text)) return true;
+  if (metrics.some(m => m !== "ranking" && TEAM_METRICS[m].source === "standings")) return true;
+  // A second, separate league rank must not disappear into a single metric rank.
+  return !rankedTeamMetrics(question, metrics).length;
+}
+
+export const TEAM_SEASON_NOTICE = "특정 기간·상황이나 다른 기록의 순위를 물으셨다면 해당 자료는 없습니다.";
+
+// Unconsumed words determine whether to disclose the scope, not whether to answer.
+export function hasClearTeamRankScope(
   question: string,
   metrics: readonly TeamMetricKey[],
   aliases: readonly string[],
