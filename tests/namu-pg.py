@@ -112,7 +112,7 @@ def replay():
         {seed_insert} from seed,jsonb_populate_recordset(null::genius_rag_chunks,j->'rows') x;
         """)
         sql(
-            f"""update genius_rag_sources s set ingestion_status='ready',active_claim_generation=s.claim_generation,claim_token=null,lease_until=null,revision=x.revision,content_hash=x.content_hash,crawled_at=x.crawled_at,ingested_at=now(),stale_after=now()+interval '1 day',metadata='{{"contentHashMode":"prepared_snapshot"}}' from jsonb_populate_record(null::genius_rag_sources,{data}->'src') x where x.source_key=s.source_key;"""
+            f"""update genius_rag_sources s set ingestion_status='ready',active_claim_generation=s.claim_generation,claim_token=null,lease_until=null,revision=x.revision,content_hash=x.content_hash,crawled_at=x.crawled_at,ingested_at=now(),stale_after=now()+interval '1 day',metadata=coalesce(x.metadata,'{{}}'::jsonb) from jsonb_populate_record(null::genius_rag_sources,{data}->'src') x where x.source_key=s.source_key;"""
         )
     sql(
         "select setval(pg_get_serial_sequence('genius_rag_chunks','id'),max(id)) from genius_rag_chunks;"

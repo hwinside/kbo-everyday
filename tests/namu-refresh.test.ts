@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+// ubuntu-24.04 hosted runners ship Chrome, not the Playwright browser cache.
+const launch = () => chromium.launch(process.env.GITHUB_ACTIONS === "true" ? { channel: "chrome" } : {});
 import * as cdp from "../scripts/baseball-qa/rag/fetch-namu-cdp";
 
 test("rendered article ignores chrome, hidden tables and volatile counters", async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     const page = await browser.newPage();
     for (const n of [1, 42]) {
@@ -165,7 +167,7 @@ test("Postgres character counts include one code point per emoji", async () => {
   assert.deepEqual(await stage(updated, [page(root, text + "⚾🏆")], noCall), updated);
 });
 test("server-rendered rotating card groups do not change the article or hide real links", async () => {
-  const b = await chromium.launch();
+  const b = await launch();
   try {
     const p = await b.newPage();
     const card = (n: number) => `<td><div><table><tbody>

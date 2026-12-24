@@ -291,13 +291,12 @@ export async function stagePlayer(
   return { ...next, checkedAt };
 }
 
-async function stagePages(
+function prepareChanges(
   old: Snapshot,
   pages: Page[],
-  embed: Embed,
   children: Map<string, string>,
   reviews: readonly ShrinkReview[] = [],
-): Promise<Snapshot> {
+) {
   const docs = group(old);
   const seen = new Set<string>();
   const changed = new Map<string, PreparedChunk[]>();
@@ -334,9 +333,38 @@ async function stagePages(
   }
   if (!seen.has(key(old.root))) throw Error("missing root");
   checkChanges(docs, changed, reviews);
+  return changed;
+}
+
+const input = (c: PreparedChunk) => formatDocumentInput(c.content.trim(), c.meta.pageTitle);
+
+// No embeddings, network, dummy vectors or persistence. Same validation and input keys as stage().
+export function previewRoot(old: Snapshot, page: Page) {
+  const chunks = prepareChanges(old, [page], new Map()).get(key(old.root));
+  if (!chunks) throw Error("unchanged capture");
+  const replaced = old.rows.filter((r) => documentKey(r, old.root) === key(old.root));
+  const known = new Set(old.rows.map(input));
+  const inputs = [...new Set(chunks.map(input))].filter((text) => !known.has(text));
+  return {
+    before: old.count,
+    after: old.count - replaced.length + chunks.length,
+    replaced: replaced.length,
+    inserted: chunks.length,
+    changed: chunks.filter((c, i) => c.meta.contentHash !== replaced[i]?.meta.contentHash).length,
+    embeddings: inputs.length,
+    bytes: inputs.reduce((sum, text) => sum + Buffer.byteLength(text), 0),
+  };
+}
+
+async function stagePages(
+  old: Snapshot,
+  pages: Page[],
+  embed: Embed,
+  children: Map<string, string>,
+  reviews: readonly ShrinkReview[] = [],
+): Promise<Snapshot> {
+  const changed = prepareChanges(old, pages, children, reviews);
   if (!changed.size) return old;
-  // Validate all pages before the first potentially billable call.
-  const input = (c: PreparedChunk) => formatDocumentInput(c.content.trim(), c.meta.pageTitle);
   const vectors = new Map(old.rows.map((c) => [input(c), c.vector]));
   const rows: Row[] = [];
   const emitted = new Set<string>();
