@@ -56,7 +56,22 @@ import { enforceInterval } from "./fetch-namu-browser";
 /** CDP endpoint 기본값 — adb forward 표준 포트. 환경변수/옵션으로 덮어쓴다. */
 export const DEFAULT_NAMU_CDP_URL = "http://127.0.0.1:9222";
 
+// Evaluated only in a disposable collection tab. Never read detached textContent.
+export const visibleArticle = String.raw`(() => {
+  const root = document.querySelector('article .wiki-content') ?? document.querySelector('article');
+  if (!root?.getClientRects().length) return '';
+  for (const e of root.querySelectorAll('header,nav,aside,footer,button,[role="navigation"],[role="toolbar"],[aria-hidden="true"],.wiki-edit-section,.wiki-footer')) {
+    e.style.setProperty('display','none','important');
+  }
+  const lines = root.innerText.split(/\r?\n/).map(s => s.trim());
+  const end = lines.findIndex(s => /^(이 저작물은 CC|나무위키는 백과사전이)/.test(s));
+  return lines.slice(0, end < 0 ? lines.length : end)
+    .filter(s => s && !/^(최근 수정 시각|마지막 수정 시각|즐겨찾기|즐겨찾는 사용자 수)(?:\s|:|$)|^(편집|역사|토론|역링크|RAW|문서 메뉴)$/.test(s))
+    .join('\n');
+})()`;
+
 export interface CdpFetchOptions {
+  visibleBody?: boolean;
   /** CDP endpoint. 기본은 `NAMU_CDP_URL` env → 없으면 127.0.0.1:9222. */
   cdpUrl?: string;
   /** 요청 간 최소 간격(ms). 호출자(resolver)가 강제 — 기본값을 여기서 정하지 않는다. */
@@ -194,7 +209,7 @@ function wsBaseOf(httpBase: string): string {
 export async function fetchNamuDocumentViaCdp(
   url: string,
   options: CdpFetchOptions,
-): Promise<FetchDocResult> {
+): Promise<FetchDocResult & { visibleText?: string }> {
   await enforceInterval(options.minIntervalMs);
   const cdpUrl = options.cdpUrl ?? process.env.NAMU_CDP_URL ?? DEFAULT_NAMU_CDP_URL;
   const httpBase = httpBaseOf(cdpUrl);
@@ -204,7 +219,7 @@ export async function fetchNamuDocumentViaCdp(
   let browserWs: WebSocket | null = null;
   let targetId: string | null = null;
   let browserSession: RawCdpSession | null = null;
-  let result: FetchDocResult;
+  let result: FetchDocResult & { visibleText?: string };
   try {
     // 1) 새 탭 — browser ws의 Target.createTarget. (HTTP /json/new는 Android Chrome에서
     // 500 "Could not create new page" — 2026-08-16 00:14 실측. browser-level 명령은 즉답.)
@@ -300,7 +315,15 @@ export async function fetchNamuDocumentViaCdp(
       // 200이어도 본문이 차단 페이지면 blocked다 — 재시도하지 않는다.
       result = { ok: false, status: "blocked", reason: "bot_protection_challenge_body" };
     } else {
+      const rendered = options.visibleBody ? await session.send("Runtime.evaluate", {
+        expression: visibleArticle, returnByValue: true,
+      }, timeoutMs) as { result?: { value?: unknown } } : undefined;
+      const body = rendered?.result?.value;
+      if (options.visibleBody && (typeof body !== "string" || !body.trim())) {
+        throw new Error("missing visible article");
+      }
       result = {
+        ...(typeof body === "string" ? { visibleText: body } : {}),
         ok: true,
         requestedUrl: url,
         url: finalUrl,

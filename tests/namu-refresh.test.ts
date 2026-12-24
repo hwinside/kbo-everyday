@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import * as cdp from "../scripts/baseball-qa/rag/fetch-namu-cdp";
+
+test("rendered article ignores chrome, hidden tables and volatile counters", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    for (const n of [1, 42]) {
+      await page.setContent(`<nav>메뉴</nav><article><div>최근 수정 시각: ${n}</div>
+        <div>즐겨찾기 ${n}</div><button>편집</button><div hidden>접힌 표</div>
+        <p>구자욱 본문</p><footer>하단 안내</footer></article>`);
+      assert.equal(await page.evaluate(cdp.visibleArticle), "구자욱 본문");
+    }
+    await page.setContent("<div>메뉴</div>");
+    assert.equal(await page.evaluate(cdp.visibleArticle), "");
+  } finally {
+    await browser.close();
+  }
+});
+import { createRequire } from "node:module";
+import type { MirrorDB } from "../scripts/baseball-qa/rag/namu-refresh";
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as {
+  DatabaseSync: new (path: string) => MirrorDB;
+};
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { prepareTier2Chunks } from "../src/lib/baseball-qa/rag/ingest";
+import { stage, LocalIndex, profile } from "../scripts/baseball-qa/rag/namu-refresh";
+
+const root = "https://namu.wiki/w/구자욱";
+const now = "2026-12-24T01:00:00Z";
+const text = "가".repeat(900) + "나".repeat(400);
+const page = (url = root, body = text) => ({ url, body, crawledAt: now });
+function fixture() {
+  const rows = [root, root + "/경력"].flatMap((canonicalUrl, i) => {
+    const p = prepareTier2Chunks({
+      entityId: "123",
+      entityType: "player",
+      pageTitle: "구자욱",
+      canonicalUrl,
+      sectionPath: decodeURIComponent(new URL(canonicalUrl).pathname.slice(3)),
+      revision: "old",
+      asOf: "2026-08-19",
+      crawledAt: "2026-08-19T00:00:00Z",
+      rawText: i ? "경력".repeat(200) : text,
+    });
+    assert.ok(p.ok);
+    return p.chunks.map((c, j) => ({ ...c, vector: Array(768).fill(j + 1) }));
+  });
+  return { root, profile, rows, count: rows.length };
+}
+const noCall = async (): Promise<number[]> => assert.fail("unexpected embedding");
+test("unchanged skips, lost children retained, exact input reused, disk rollback", async () => {
+  const old = fixture();
+  assert.deepEqual(await stage(old, [page()], noCall), old);
+  let calls = 0;
+  const next = await stage(old, [page(root, text + "변경")], async () => {
+    calls++;
+    return Array(768).fill(3);
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(next.rows.at(-1), old.rows.at(-1));
+  assert.deepEqual(next.rows[0].vector, old.rows[0].vector);
+  assert.ok(next.rows[1].content.endsWith("변경"));
+  const dir = mkdtempSync(join(tmpdir(), "namu-"));
+  const open = () => new LocalIndex(new DatabaseSync(join(dir, "pilot.db")));
+  let index = open();
+  try {
+    index.seed(old);
+    const id = index.replace(old, next);
+    assert.throws(() => index.replace(old, next), /stale/);
+    index.close();
+    index = open();
+    assert.deepEqual(index.read(root), next);
+    index.restore(root, id);
+    assert.deepEqual(index.read(root), old);
+    assert.throws(() => index.restore(root, id), /stale/);
+    const larger = await stage(old, [page(root, text.repeat(3))], async () => Array(768).fill(4));
+    const largeId = index.replace(old, larger);
+    index.restore(root, largeId);
+    assert.deepEqual(index.read(root), old);
+  } finally {
+    index.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+test("incomplete baseline, missing root, wrong identity, shrink and invalid vectors stop", async () => {
+  const old = fixture();
+  await assert.rejects(stage({ ...old, count: 99 }, [page()], noCall), /snapshot/);
+  await assert.rejects(stage(old, [], noCall), /root/);
+  await assert.rejects(stage(old, [page(), page(root + "2")], noCall), /unknown/);
+  await assert.rejects(stage(old, [page(root, "잘린 본문")], noCall), /shrink/);
+  await assert.rejects(
+    stage(old, [page(root, text + "추가")], async () => [1]),
+    /vector/,
+  );
+  const db = new LocalIndex(new DatabaseSync(":memory:"));
+  db.seed(old);
+  assert.throws(() => db.replace(old, { ...old, rows: old.rows.slice(0, 2), count: 2 }), /missing/);
+  assert.deepEqual(db.read(root), old);
+  db.close();
+});
+test("child-only change and failed swap leave a recoverable complete generation", async () => {
+  const old = fixture();
+  const child = page(root + "/경력", "새 경력".repeat(130));
+  const next = await stage(old, [page(), child], async () => Array(768).fill(7));
+  assert.deepEqual(next.rows.slice(0, 2), old.rows.slice(0, 2));
+  assert.equal(next.rows.at(-1)?.meta.crawledAt, now);
+  assert.equal(next.rows.at(-1)?.vector[0], 7);
+  const sqlite = new DatabaseSync(":memory:");
+  const mirror = new LocalIndex(sqlite);
+  mirror.seed(old);
+  sqlite.exec("CREATE TRIGGER fail BEFORE UPDATE ON active BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+  assert.throws(() => mirror.replace(old, next), /interrupted/);
+  assert.deepEqual(mirror.read(root), old);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM backup").get()?.n, 0);
+  mirror.close();
+});
