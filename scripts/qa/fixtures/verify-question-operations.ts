@@ -1,5 +1,6 @@
 /** Execute via the existing period-context gate. Reviewer-owned execution. */
 import assert from "node:assert/strict";
+import { individualRank, isIndividualRankScope } from "../../../src/lib/baseball-qa/stats/player-leaderboard";
 import { verifyForeignScalarNames } from "./verify-foreign-scalar-names";
 import { answerQuestion, HISTORY_HOLD_ANSWER, packStoredQaFinal, unpackStoredQaFinal, resolveNamedPlayerCandidate, type QaDeps, type LlmResult } from "../../../src/lib/baseball-qa/pipeline";
 import { selectContextTurn, type PreviousTurnRow } from "../../../src/lib/baseball-qa/context";
@@ -92,6 +93,100 @@ export async function verifyScalarRequestRouting(
 }
 
 export async function verifyQuestionOperations() {
+  for (const issue of ["stale", "future", "duplicate", "bad-number", "bad-id", "missing-qualification", "outage"]) {
+    const h = harness();
+    h.deps.fetchPlayerRanking = async () => {
+      const data = structuredClone(SNAPSHOT);
+      const row = data.rows[0];
+      if (issue === "outage") throw new Error("offline");
+      if (issue === "stale") data.updatedAt = new Date(NOW - 86_400_001).toISOString();
+      if (issue === "future") data.updatedAt = new Date(NOW + 1).toISOString();
+      if (issue === "duplicate") data.rows.push(row);
+      if (issue === "bad-number") row.hits = -1;
+      if (issue === "bad-id") row.player_key = "11111";
+      if (issue === "missing-qualification") delete row.qualifiedRate;
+      return data;
+    };
+    const reply = await answerQuestion("qa-ranking", issue === "missing-qualification" ? "타율 1위" : "안타 1위", h.deps);
+    assert.equal(reply.answer, OPERATION_DATA_ANSWER, issue);
+    assert.equal(h.calls.model, 0);
+  }
+  for (const q of ["팀 홈런 1위", "구단 도루 순위", "홈런왕 예측", "통산 승리 순위"]) {
+    assert.equal(isIndividualRankScope(q), false, q);
+  }
+  assert.equal(isIndividualRankScope("두산 선수 중 홈런 1위"), true);
+  for (const [question, teamName, teamId, ranking] of [
+    ["한화 승리 순위", "한화", 9, 9], ["롯데 승 순위 알려줘", "롯데", 7, 7],
+  ] as const) {
+    const h = harness(); let reads = 0;
+    h.deps.fetchTeamRecord!.fetchStandings = async () => ({ ...STANDINGS, rows: [{ ...STANDINGS.rows[0], teamName, teamId, ranking }] });
+    h.deps.fetchPlayerRanking = async () => { reads++; return SNAPSHOT; };
+    const result = await answerQuestion("qa-ranking", question, h.deps);
+    assert.equal(reads, 0, question);
+    assert.match(result.answer, new RegExp(`${teamName}.*${ranking}위`));
+  }
+  // Explicit current individual leaderboards; do not substitute team standings.
+  for (const [question, expected] of [
+    ["제일 홈런 많이 친 타자 누군지 궁금해", /공동 1위 구자욱/], ["가장 방어율 낮은 투수", /1위 김현수/],
+    ["가장 안타가 많은 선수가 누구야", /1위 구자욱/], ["홈런왕 순위 보여주세요", /3위 김현수/],
+    ["도루 1위~3위", /3위 김현수/], ["평균자책 일등 누구였어", /김현수/], ["타점 최다 선수 이름", /구자욱/],
+    ["홈런 순위 3명", /^(?![\s\S]*(?:김지찬|양석환)).*공동 1위 구자욱.*공동 1위 강민호.*3위 김현수/],
+    ["홈런 순위 5명", /양석환/], ["김현수 홈런 몇 등인지 궁금해", /3위/], ["현 시점 안타 일등인 사람", /구자욱/],
+    ["타점 가장 많은 타자", /1위 구자욱/], ["삼성타율가장 높은선수", /삼성 선수 중.*공동 1위 구자욱/],
+    ["지금 KBO에서 홈런 1위가 누구야?", /구자욱/], ["KBO 리그에서 투수 승리 선두 누구지", /1위 구자욱.*12승/],
+    ["선수 승 1위 누구임", /1위 구자욱.*12승/], ["평자책 순위 좀 알려주라", /김현수/], ["홈런 톱3 알려주라", /3위 김현수/],
+    ["안타 1위부터 3위까지", /1위 구자욱.*3위 김현수/], ["삼성 타자 중에 안타 1위 이름이 뭐야", /구자욱/],
+    ["도루 넘버원", /구자욱/], ["홈런 젤 많이 친 선수", /구자욱/], ["탈삼진 순위 어떻게 돼", /구자욱/],
+    ["두산 도루 순위 좀", /두산 선수 중.*1위 양석환/], ["삼성 타자 중에 홈런 순위", /공동 1위 강민호/],
+    ["지금 홈런 1위", /공동 1위 구자욱/], ["지금 도루 순위 알려줘", /구자욱/],
+    ["도루 2등은 누구야", /2위 강민호/], ["홈런 1위 선수를 알려줘", /구자욱/],
+    ["세이브 1등은 누구야?", /강민호/], ["홈런 제일 많이 친 선수는 누구야", /구자욱/],
+    ["타율이 가장 높은 선수", /김현수/], ["올해 홈런왕은 누구야?", /구자욱/], ["도루왕", /구자욱/],
+    ["방어율 1위", /김현수/], ["삼성 도루 1위 누구야", /삼성 선수 중.*구자욱/],
+    ["삼성 안타 순위", /삼성 선수 중.*강민호/], ["삼성에서 도루왕은?", /삼성 선수 중.*구자욱/],
+    ["홈런 1위는 누구야?", /공동 1위 구자욱.*공동 1위 강민호/],
+    ["안타 3위", /3위 김현수/], ["타점 상위 2명", /강민호/], ["도루 순위", /구자욱/],
+    ["이번시즌 탈삼진 순위", /구자욱/], ["세이브 1위", /강민호/], ["다승 순위", /김현수/],
+    ["평균자책점 1위", /규정이닝.*김현수/], ["타율 1등 선수", /규정타석.*김현수/],
+    ["삼성 선수들의 홈런 순위", /삼성.*구자욱.*강민호/], ["김현수 홈런 순위", /김현수.*3위/],
+    ["현재 KBO 삼진 top 5", /타자.*투수/], ["삼성 라이온즈 타자 순위 탑10", /지표/],
+    ["홈런 2위", /공동.*2위/], ["김지찬 평균자책점 순위", /규정이닝 미달/],
+  ] as const) {
+    const h = harness();
+    h.deps.fetchPlayerRanking = async () => ({ updatedAt: AT, rows: SNAPSHOT.rows.map((r,i) => ({
+      ...r, hr:[9,9,7,6,5][i], hits:20-i, rbi:30-i, sb:10-i, so:80-i, saves:[9,10,8,7,6][i], wins:12-i, era:[3,4,2,1,5][i],
+    })) });
+    const result = await answerQuestion("qa-ranking", question, h.deps);
+    assert.match(result.answer, expected, `${question}: ${result.answer}`);
+    assert.equal(h.calls.model + h.calls.standings + h.calls.scalar, 0);
+  }
+  // 진입 조건에서 먼저 걸러지더라도 슬롯 해석 자체가 최상급 없는 방향을 거부해야 한다.
+  let directionReads = 0;
+  const noDegree = await individualRank("홈런 많은 선수", NOW, [], null, async () => {
+    directionReads++;
+    return SNAPSHOT;
+  });
+  assert.equal(directionReads, 0, "홈런 많은 선수: 최상급 없이 기록 조회");
+  assert.equal(noDegree, null);
+  for (const q of ["홈런 많은 선수", "타율 가장 낮은", "방어율 가장 높은", "가장 홈런 낮은 선수", "가장 타율 많은 타자", "선수 도루 가장", "지난달 시점 안타 일등", "삼성 타자 중에 신인 안타 1위", "삼성 타자 중에 오타니 홈런 1위", "타자 다승 순위", "투수 도루 1위", "타자 평균자책점 1위", "팀 승 순위", "통산 승리 선두", "홈런왕 예측", "삼성 구단 도루 순위", "이번달 홈런왕", "고척 홈런 1위", "신인 도루 순위", "포수 안타 순위", "좌타자 홈런 순위", "삼성 팀 홈런 1위", "홈런왕 예상", "도루왕 신인", "홈런왕 맞아?", "홈런 1위 도루 순위", "팀 홈런 1위 어디야", "올해 홈런 제일 많이 친 팀이 어디야", "2026년 홈런 1위 팀은 어디야?", "통산 타율 1위 누구야?", "작년 홈런 순위", "올해 홈런 1위 예측", "2025년 탈삼진 순위", "삼성 순위"]) {
+    const h = harness(); let reads=0;
+    h.deps.fetchPlayerRanking = async () => { reads++; return SNAPSHOT; };
+    await answerQuestion("qa-ranking", q, h.deps);
+    assert.equal(reads,0,q);
+  }
+
+  // Unqualified rows need no rate value; a missing qualified value still fails closed.
+  for (const [q, key] of [["평균자책점 1위", "era"], ["타율 1위", "avg"]] as const) {
+    for (const excluded of [true, false]) {
+      const h = harness();
+      h.deps.fetchPlayerRanking = async () => ({updatedAt: AT, rows: SNAPSHOT.rows.map((r,i) => ({
+        ...r, era: [3,4,2,1,5][i], ...(i === 3 ? {qualifiedRate: excluded ? 0 : 1, [key]: undefined} : {}),
+      }))});
+      const result = await answerQuestion("qa-ranking", q, h.deps);
+      if (excluded) assert.match(result.answer, /1위 김현수/);
+      else assert.equal(result.answer, OPERATION_DATA_ANSWER);
+    }
+  }
   await verifyForeignScalarNames();
   const actualRoster = await loadRosterPlayers();
   const foreignPlayers = ["FP006", "AQ004", "FP003"].map((id) => {
