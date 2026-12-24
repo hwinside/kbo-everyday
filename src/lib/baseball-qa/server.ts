@@ -1157,6 +1157,7 @@ export function makeDeps(
      */
     fetchServedRecord: createServedRecordFetcher(),
     fetchBatterRanking: fetchServedBatterSnapshot,
+    fetchPlayerRanking: fetchServedCareerSnapshot,
     /**
      * 연도별·통산·과거 시즌 — KBO 공식 선수 상세 `Total.aspx` (2026-08-10 캐처:
      * `최형우 연도별 타율 추이`가 올해 단일값으로 오답). 공식 구조화 테이블 조회라

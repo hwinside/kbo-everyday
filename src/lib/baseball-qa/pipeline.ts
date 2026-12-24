@@ -20,6 +20,7 @@ import { observeQaDeps, type ClassifierObservation } from "./classifier-observat
 import { isTermOriginFollowup, isTermOriginQuestion, hasReportedTermUsage, unverifiedTermAnswer, isUnverifiedTermAnswer, termKnowledgeCacheKey, TERM_KNOWLEDGE_CACHE_VERSION } from "./term-knowledge";
 import { definitionContextFor, definitionWithEvidence, definitionNumericSource, isPlainStatExplanationRequest, isReferenceMeaningQuestion, isStatDefinitionQuestion, isStatPeriodFollowupQuestion, resolveStatDefinitionIntent, type StatDefinitionFrame, type StatDefinitionIntent } from "./stats/definition-intent";
 import { readStatDefinitionContext, type StatDefinitionContext } from "./stats/definition-context";
+import { individualRank } from "./stats/player-leaderboard";
 import { requestedOperation, isBareRankFollowup, unsupportedOperationScope, readRankRequestContext, renderAverageRank, renderRemainingGames, RANK_SCOPE_ANSWER, OPERATION_DATA_ANSWER, ELAPSED_DATA_ANSWER, type RankRequestContext } from "./stats/question-operation";
 import { readRankPlayerId } from "./stats/rank-request-context";
 import { asksTransferPeriod, transferPeriodAnswer, readTransferPeriodContext, type TransferPeriodContext, unresolvedRecordSubject, resolveCounterfactual, renderCounterfactual, COUNTERFACTUAL_INPUT_ANSWER, COUNTERFACTUAL_DATA_ANSWER, requiredAnswerCounter, hasPostseasonCutoff, asksTeamRecordSubscope } from "./stats/request-scope";
@@ -1222,6 +1223,7 @@ export interface QaDeps {
   agentFallback?: (input: ConversationInput, budgetMs: number) => Promise<FallbackAnswer | null>;
   /** Same complete snapshot as the app's ranking page; no per-player subset. */
   fetchBatterRanking?: () => Promise<ServedBatterSnapshot>;
+  fetchPlayerRanking?: (table: "pitcher" | "batter") => Promise<ServedBatterSnapshot>;
   loadGlossary: () => Promise<GlossaryEntry[]>;
   loadPlayers: () => Promise<PlayerRef[]>;
   getCache: (questionNorm: string) => Promise<string | null>;
@@ -4240,6 +4242,11 @@ async function answerRequestedOperation(
       };
     }
   }
+  if (deps.fetchPlayerRanking && /왕|가장|제일|젤|선두|넘버원|최다|일등|\d\s*명|순위|랭킹|상위|탑|톱|top|(?:몇|\d)\s*(?:위|등)/u.test(q) && !resolveCareerMetricIntent(question)) {
+    const rank = await individualRank(question, (deps.now ?? Date.now)(), TEAM_ALIASES,
+      picked ?? resolveNamedPlayerCandidate(question, players), deps.fetchPlayerRanking);
+    if (rank) return rank;
+  }
   if (!operation) return null;
   // Existing supported career leaderboard contracts retain precedence.
   if (operation === "rank" && resolveCareerMetricIntent(question) !== null) return null;
@@ -6546,6 +6553,15 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     namedStatKinds.includes("entity_stat") || mentionsTeamForGate(question);
   const mixedBoundAndUnbound = namedStatKinds.includes("ambiguous") && hasBoundClause;
   if (mixedBoundAndUnbound && !statDefinition && !reportedTermUsage) {
+    // “타자 중에 안타” can bind 중에 as an unknown name. Only a fully consumed
+    // single-club leaderboard may resolve it; all other mixed clauses still stop here.
+    if (deps.fetchPlayerRanking && /(?:타자|투수|선수)(?:들)?\s*중/u.test(question)
+      && ["baseball_rule_term", "llm_scope_gate", "context_missing", "team_record", "history_hold", "career_leaderboard"].includes(baseRoute)
+      && mentionedTeamCanonicals(question).length === 1 && !mentionsAnyRosterName(question, players)
+      && !resolveCareerMetricIntent(question)) {
+      const rank = await individualRank(question, (deps.now ?? Date.now)(), TEAM_ALIASES, null, deps.fetchPlayerRanking);
+      if (rank) return settleThroughDurableBoundary(rank, rank.answer, { userId, question, questionNorm, remaining, deps });
+    }
     await deps.log({
       userId, question, questionNorm, matchPath: "stat_clarify",
       answer: STAT_CLARIFY_ANSWER, inputTokens: null, outputTokens: null,
