@@ -112,6 +112,12 @@ export async function verifyQuestionOperations() {
   }
   // Explicit current individual leaderboards; do not substitute team standings.
   for (const [question, expected] of [
+    ["지금 홈런 1위", /공동 1위 구자욱/], ["지금 도루 순위 알려줘", /구자욱/],
+    ["도루 2등은 누구야", /2위 강민호/], ["홈런 1위 선수를 알려줘", /구자욱/],
+    ["세이브 1등은 누구야?", /강민호/], ["홈런 제일 많이 친 선수는 누구야", /구자욱/],
+    ["타율이 가장 높은 선수", /김현수/], ["올해 홈런왕은 누구야?", /구자욱/], ["도루왕", /구자욱/],
+    ["방어율 1위", /김현수/], ["삼성 도루 1위 누구야", /삼성 선수 중.*구자욱/],
+    ["삼성 안타 순위", /삼성 선수 중.*강민호/], ["삼성에서 도루왕은?", /삼성 선수 중.*구자욱/],
     ["홈런 1위는 누구야?", /공동 1위 구자욱.*공동 1위 강민호/],
     ["안타 3위", /3위 김현수/], ["타점 상위 2명", /강민호/], ["도루 순위", /구자욱/],
     ["이번시즌 탈삼진 순위", /구자욱/], ["세이브 1위", /강민호/], ["다승 순위", /김현수/],
@@ -128,7 +134,7 @@ export async function verifyQuestionOperations() {
     assert.match(result.answer, expected, `${question}: ${result.answer}`);
     assert.equal(h.calls.model + h.calls.standings + h.calls.scalar, 0);
   }
-  for (const q of ["팀 홈런 1위 어디야", "올해 홈런 제일 많이 친 팀이 어디야", "2026년 홈런 1위 팀은 어디야?", "통산 타율 1위 누구야?", "작년 홈런 순위", "올해 홈런 1위 예측", "2025년 탈삼진 순위", "삼성 순위"]) {
+  for (const q of ["이번달 홈런왕", "고척 홈런 1위", "신인 도루 순위", "포수 안타 순위", "좌타자 홈런 순위", "삼성 팀 홈런 1위", "홈런왕 예상", "도루왕 신인", "홈런왕 맞아?", "홈런 1위 도루 순위", "팀 홈런 1위 어디야", "올해 홈런 제일 많이 친 팀이 어디야", "2026년 홈런 1위 팀은 어디야?", "통산 타율 1위 누구야?", "작년 홈런 순위", "올해 홈런 1위 예측", "2025년 탈삼진 순위", "삼성 순위"]) {
     const h = harness(); let reads=0;
     h.deps.fetchPlayerRanking = async () => { reads++; return SNAPSHOT; };
     await answerQuestion("qa-ranking", q, h.deps);

@@ -4242,7 +4242,7 @@ async function answerRequestedOperation(
       };
     }
   }
-  if (deps.fetchPlayerRanking && /순위|랭킹|상위|탑|top|(?:몇|\d)\s*(?:위|등)/u.test(q) && !resolveCareerMetricIntent(question)) {
+  if (deps.fetchPlayerRanking && /왕|가장|제일|순위|랭킹|상위|탑|top|(?:몇|\d)\s*(?:위|등)/u.test(q) && !resolveCareerMetricIntent(question)) {
     const rank = await individualRank(question, (deps.now ?? Date.now)(), TEAM_ALIASES,
       picked ?? resolveNamedPlayerCandidate(question, players), deps.fetchPlayerRanking);
     if (rank) return rank;
