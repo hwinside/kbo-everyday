@@ -5,7 +5,6 @@ Review the diff before publishing; do not publish incomplete seasons.
 """
 import json
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -20,10 +19,6 @@ def require(ok, detail):
 
 
 def build(folder, end):
-    career = json.loads((DATA / "kbo-career-metrics-through-2025.json").read_text())
-    identities = defaultdict(dict)
-    for player in career["batter"] + career["pitcher"]:
-        identities[player["name"]][player["kboId"]] = player["team"]
     years = list(range(1982, end + 1))
     result = {"through": end, "sources": [], "rows": []}
     for page, header in [("PlayerPrize", "KBO 신인상"), ("SeriesPrize", "KBO 한국시리즈 MVP"),
@@ -55,8 +50,6 @@ def build(folder, end):
                     require((name == "-") == (club == "-") == empty, (page, year, i))
                     if not empty:
                         result["rows"].append([key, year, name, club])
-    result["ambiguous"] = [[name, pid, team] for name, ids in sorted(identities.items())
-                           if len(ids) > 1 for pid, team in sorted(ids.items())]
     require(len(set(map(tuple, result["rows"]))) == len(result["rows"]), "duplicate")
     return result
 

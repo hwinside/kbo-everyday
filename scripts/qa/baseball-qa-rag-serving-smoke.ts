@@ -218,10 +218,21 @@ async function run(): Promise<void> {
     const { deps } = makeDeps();
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
   }
-  for (const names of [[{ name: "김현수", kboId: "76290" }], [{ ...MOON }, { ...MOON, kboId: "other" }]]) {
-    const { deps } = makeDeps({ loadPlayers: async () => names });
-    assert.equal((await answerQuestion("u1", `${names[0].name} 한국시리즈 MVP 언제야`, deps)).source, "history_hold");
+  for (const [question, fact] of [
+    ["김현수 한국시리즈 MVP 언제야", /2025년.*당시 LG/],
+    ["오지환 한국시리즈 엠브이피 받은 적 있어?", /2023년.*당시 LG/],
+    ["이승엽 MVP 받은 해", /1997년.*삼성.*1999년.*삼성.*2001년.*삼성.*2002년.*삼성.*2003년.*삼성/],
+    ["문동주 신인왕이었어?", /2023년.*당시 한화/],
+    ["박병호 MVP", /2012년.*넥센.*2013년.*넥센/],
+    ["김광현 MVP 받은 적 있어?", /2008년.*당시 SK/],
+    ["양현종 한국시리즈 MVP였나", /2017년.*당시 KIA/],
+  ] as const) {
+    const { deps } = makeDeps({ loadPlayers: async () => [{ name: "김현수", kboId: "76290" }, { name: "김현수", kboId: "69516" }] });
+    const result = await answerQuestion("u1", question, deps);
+    assert.match(result.answer, fact, question);
+    assert.equal(result.source, "kbo_structured");
   }
+
 
   {
     const { deps } = makeDeps({
