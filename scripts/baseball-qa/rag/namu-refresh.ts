@@ -8,6 +8,10 @@ export interface MirrorDB {
     get(...values: (string | number | bigint)[]): Record<string, unknown> | undefined;
   };
 }
+import {
+  verifyCanonicalIdentity,
+  verifyCanonicalSubdocumentIdentity,
+} from "../../../src/lib/baseball-qa/rag/canonical";
 import { contentHash, prepareTier2Chunks, type PreparedChunk } from "../../../src/lib/baseball-qa/rag/ingest";
 import { formatDocumentInput, RAG_EMBEDDING_MODEL } from "../../../src/lib/baseball-qa/rag/embed";
 import { RAG_EMBEDDING_DIM } from "../../../src/lib/baseball-qa/rag/contracts";
@@ -18,7 +22,14 @@ import { corpusContentLength } from "../../../src/lib/baseball-qa/rag/corpus-loa
 
 type Row = PreparedChunk & { vector: number[]; metadata?: { documentCanonicalUrl?: string } };
 // count must come from the active generation ledger, not the export's array length.
-export type Snapshot = { root: string; profile: string; count: number; rows: Row[] };
+export type Snapshot = {
+  root: string;
+  profile: string;
+  count: number;
+  checkedAt?: Record<string, string>;
+  rows: Row[];
+};
+type Capture = Page & { html: string; finalUrl: string };
 type Page = { url: string; body: string; crawledAt: string };
 
 function key(url: string) {
@@ -36,7 +47,7 @@ function key(url: string) {
 }
 
 // One approved URL at a time. The caller owns pacing; exceptions stop the batch.
-export async function collectPage(url: string, options: CdpFetchOptions): Promise<Page | null> {
+export async function collectPage(url: string, options: CdpFetchOptions): Promise<Capture | null> {
   if (!Number.isFinite(options.minIntervalMs) || options.minIntervalMs < 10_000)
     throw Error("unsafe interval");
   const expected = key(url);
@@ -46,7 +57,7 @@ export async function collectPage(url: string, options: CdpFetchOptions): Promis
     throw Error(`stop: ${r.reason}`);
   }
   if (key(r.url) !== expected || !r.visibleText) throw Error("redirect or missing article");
-  return { url, body: r.visibleText, crawledAt: r.crawledAt };
+  return { url, html: r.html, finalUrl: r.url, body: r.visibleText, crawledAt: r.crawledAt };
 }
 
 function valid(v: number[]) {
@@ -117,20 +128,75 @@ function guard(old: Row[], next: PreparedChunk[]) {
   if (!before || !after || after * 10 < before * 7) throw Error("document shrink >30%");
 }
 
-export async function stage(
+type Embed = (content: string, title: string) => Promise<number[]>;
+// Keep the unverified entry point restricted to existing pages for offline replays.
+export async function stage(old: Snapshot, pages: Page[], embed: Embed): Promise<Snapshot> {
+  return stagePages(old, pages, embed, new Map());
+}
+
+// Identity comes from the roster, not the scraped page. HTML is never persisted.
+export async function stagePlayer(
+  old: Snapshot,
+  player: { entityId: string; name: string; birthYear: string },
+  pages: Capture[],
+  embed: Embed,
+): Promise<Snapshot> {
+  const root = key(old.root);
+  const main = pages.find((p) => key(p.url) === root);
+  const meta = group(old).get(root)![0].meta;
+  if (!main || meta.entityType !== "player" || meta.entityId !== player.entityId)
+    throw Error("missing root or player mismatch");
+  const result = verifyCanonicalIdentity({
+    requestedUrl: main.url,
+    finalUrl: main.finalUrl,
+    html: main.html,
+    playerIdentity: player,
+  });
+  if (!result.ok) throw Error(result.reason);
+  if (key(main.finalUrl) !== root || key(result.canonicalUrl) !== root) throw Error("root mismatch");
+  const children = new Map<string, string>();
+  const checkedAt = { ...old.checkedAt };
+  for (const p of pages) {
+    const url = key(p.url);
+    if (url !== root) {
+      const sub = verifyCanonicalSubdocumentIdentity({
+        requestedUrl: p.url,
+        finalUrl: p.finalUrl,
+        html: p.html,
+        entityRootTitle: root.slice(3),
+      });
+      if (!sub.ok) throw Error(sub.reason);
+      if (key(p.finalUrl) !== url || key(sub.canonicalUrl) !== url || "/w/" + sub.sectionPath !== url)
+        throw Error("child mismatch");
+      children.set(url, sub.sectionPath);
+    }
+    if (checkedAt[url] !== undefined && !(Date.parse(p.crawledAt) >= Date.parse(checkedAt[url])))
+      throw Error("stale capture");
+    checkedAt[url] = p.crawledAt;
+  }
+  const next = await stagePages(old, pages, embed, children);
+  group(next);
+  return { ...next, checkedAt };
+}
+
+async function stagePages(
   old: Snapshot,
   pages: Page[],
-  embed: (content: string, title: string) => Promise<number[]>,
+  embed: Embed,
+  children: Map<string, string>,
 ): Promise<Snapshot> {
   const docs = group(old);
   const seen = new Set<string>();
   const changed = new Map<string, PreparedChunk[]>();
   for (const page of pages) {
     const url = key(page.url),
-      prior = docs.get(url);
-    if (!prior || seen.has(url)) throw Error("unknown or duplicate page");
+      prior = docs.get(url) ?? [];
+    if ((!prior.length && !children.has(url)) || seen.has(url)) throw Error("unknown or duplicate page");
     seen.add(url);
-    const { entityType, entityId, pageTitle, canonicalUrl, sectionPath } = prior[0].meta;
+    const { entityType, entityId, pageTitle, canonicalUrl, sectionPath } = prior[0]?.meta ?? {
+      ...docs.get(key(old.root))![0].meta,
+      sectionPath: children.get(url)!,
+    };
     const t = Date.parse(page.crawledAt);
     if (!Number.isFinite(t) || prior.some((c) => !(t >= Date.parse(c.meta.crawledAt))))
       throw Error("stale capture");
@@ -150,8 +216,8 @@ export async function stage(
     );
     if (!p.ok) throw Error(p.reason);
     for (const chunk of p.chunks) chunk.contentChars = corpusContentLength(chunk.content);
-    guard(prior, p.chunks);
-    if (prior[0].documentContentHash !== p.chunks[0].documentContentHash) changed.set(url, p.chunks);
+    if (prior.length) guard(prior, p.chunks);
+    if (prior[0]?.documentContentHash !== p.chunks[0].documentContentHash) changed.set(url, p.chunks);
   }
   if (!seen.has(key(old.root))) throw Error("missing root");
   if (!changed.size) return old;
@@ -160,15 +226,7 @@ export async function stage(
   const vectors = new Map(old.rows.map((c) => [input(c), c.vector]));
   const rows: Row[] = [];
   const emitted = new Set<string>();
-  for (const row of old.rows) {
-    const url = documentKey(row, old.root),
-      chunks = changed.get(url);
-    if (!chunks) {
-      rows.push(row);
-      continue;
-    }
-    if (emitted.has(url)) continue;
-    emitted.add(url);
+  const emit = async (url: string, chunks: PreparedChunk[], row?: Row) => {
     for (const c of chunks) {
       const k = input(c);
       const vector = vectors.get(k) ?? valid(await embed(c.content, c.meta.pageTitle));
@@ -181,12 +239,24 @@ export async function stage(
         vector,
         metadata: {
           documentCanonicalUrl:
-            row.metadata?.documentCanonicalUrl ??
+            row?.metadata?.documentCanonicalUrl ??
             "https://namu.wiki" + url.split("/").map(encodeURIComponent).join("/"),
         },
       });
     }
+  };
+  for (const row of old.rows) {
+    const url = documentKey(row, old.root),
+      chunks = changed.get(url);
+    if (!chunks) {
+      rows.push(row);
+      continue;
+    }
+    if (emitted.has(url)) continue;
+    emitted.add(url);
+    await emit(url, chunks, row);
   }
+  for (const [url, chunks] of changed) if (!emitted.has(url)) await emit(url, chunks);
   return { ...old, count: rows.length, rows };
 }
 
@@ -211,7 +281,7 @@ export class LocalIndex {
   replace(old: Snapshot, next: Snapshot) {
     const before = group(old),
       after = group(next);
-    if (old.root !== next.root || before.size !== after.size) throw Error("missing document");
+    if (old.root !== next.root || before.size > after.size) throw Error("missing document");
     for (const [url, rows] of before) guard(rows, after.get(url) ?? []);
     return this.swap(old, next);
   }

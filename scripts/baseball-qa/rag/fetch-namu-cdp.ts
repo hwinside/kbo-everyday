@@ -103,6 +103,13 @@ export const visibleArticle = String.raw`(() => {
       table.style.setProperty('display','none','important');
     }
   }
+  // A new layout may evade card detection. Never index a disguised domain.
+  const address = /^(?:https?:\/\/|\/\/)?(?:[\p{L}\p{N}-]+\.)+(?:\p{L}{2,}|xn--[a-z0-9-]+)(?::\d+)?(?:[/?#]\S*)?$/iu;
+  for (const a of root.querySelectorAll('a[href^="#s-"]')) {
+    if (!/^#s-\d+$/.test(a.getAttribute('href')) || !a.getClientRects().length ||
+        getComputedStyle(a).visibility !== 'visible') continue;
+    if (address.test(a.innerText.trim())) return '';
+  }
   return (${cleanArticleText.toString()})(root.innerText);
 })()`;
 

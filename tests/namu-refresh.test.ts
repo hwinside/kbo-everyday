@@ -32,7 +32,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareTier2Chunks } from "../src/lib/baseball-qa/rag/ingest";
-import { stage, LocalIndex, profile } from "../scripts/baseball-qa/rag/namu-refresh";
+import { stagePlayer, stage, LocalIndex, profile } from "../scripts/baseball-qa/rag/namu-refresh";
 
 const root = "https://namu.wiki/w/구자욱";
 const now = "2026-12-24T01:00:00Z";
@@ -180,10 +180,17 @@ test("server-rendered rotating card groups do not change the article or hide rea
       ),
       clean,
     );
-    assert.match(
-      await read(`<table><tr><td></td><td></td></tr><tr>${card(1)}${card(2)}</tr></table>`),
-      /추천 1/,
-    );
+    const record = `<td><table><tr><td><a href="#s-2">시즌 기록</a></td></tr>
+      <tr><td>타율 0.371</td></tr><tr><td>안타 120</td></tr></table></td>`;
+    const records = `<table><tr><td></td><td><a href="#s-1"><img alt=""></a></td></tr>
+      <tr>${record}${record}</tr></table>`;
+    assert.match(await read(records), /타율 0.371/);
+    assert.equal(await read(`<a href="#s-7" hidden>hidden.example.org</a>`), clean);
+    for (const address of ["mobile.example.org", "https://광고.example.org/path"]) {
+      assert.equal(await read(`<div><a href="#s-7">${address}</a></div>`), "");
+    }
+    // Missing card header: reject the document rather than removing an unrecognized table.
+    assert.equal(await read(`<table><tr><td></td><td></td></tr><tr>${card(1)}${card(2)}</tr></table>`), "");
     assert.match(clean, /통산 기록.*example.org/);
     for (const n of [2, 3]) {
       const cards = Array.from({ length: n }, (_, i) => card(i + n)).join("");
@@ -209,4 +216,41 @@ test("compare cleaned ledger text without relaxing 70% retention", async () => {
   const fresh = (n: number) => page(root, "가".repeat(n));
   await assert.rejects(stage(prior, [fresh(909)], noCall), /shrink/);
   await stage(prior, [fresh(910)], async () => Array(768).fill(1));
+});
+test("verified player adds a child, checks without re-embedding and restores the old set", async () => {
+  const player = { entityId: "123", name: "구자욱", birthYear: "1993" };
+  const capture = (url: string) => ({
+    ...page(url),
+    finalUrl: url,
+    html: `<link rel="canonical" href="${url}"><title>${url.split("/w/")[1]}</title>
+    <a href="/w/분류:1993년 출생"></a><a href="/w/분류:대한민국의 야구 선수"></a>`,
+  });
+  const old = fixture();
+  const child = root + "/2026년";
+  const captures = [capture(root), { ...capture(child), body: "시즌 기록 ".repeat(90) }];
+  await assert.rejects(
+    stagePlayer(old, { ...player, birthYear: "1994" }, captures, noCall),
+    /birth_year_mismatch/,
+  );
+  await assert.rejects(
+    stagePlayer(old, player, [capture(root), capture(root + "동명이인/기록")], noCall),
+    /prefix/,
+  );
+  const next = await stagePlayer(old, player, captures, async () => Array(768).fill(2));
+  assert.ok(next.rows.some((c) => c.meta.sectionPath === "구자욱/2026년"));
+  assert.deepEqual(next.rows.slice(0, old.count), old.rows);
+  const later = "2026-12-25T01:00:00Z";
+  const again = await stagePlayer(next, player, [{ ...capture(root), crawledAt: later }], noCall);
+  assert.deepEqual(again.rows, next.rows);
+  assert.deepEqual(again.checkedAt, { "/w/구자욱": later, "/w/구자욱/2026년": now });
+  await assert.rejects(stagePlayer(again, player, captures, noCall), /stale/);
+  const db = new LocalIndex(new DatabaseSync(":memory:"));
+  try {
+    db.seed(old);
+    const id = db.replace(old, again);
+    db.restore(root, id);
+    assert.deepEqual(db.read(root), old);
+  } finally {
+    db.close();
+  }
 });
