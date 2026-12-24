@@ -608,11 +608,11 @@ export function isPrivatePlayerTopic(text: string): boolean {
  * ⚠️ 이 함수는 **상위 6건 cap 앞**에서 불려야 한다(`rankEvidenceByQuery` 의 `project` 인자).
  *   cap 뒤에 걸면 rank 7 이하의 clean 소개 근거를 영원히 못 본다(삼순 2026-08-16 P1-a).
  */
-export const projectPlayerDescriptiveRow = (row: RagEvidence, nicknameContext = false): string => {
+export const projectPlayerDescriptiveRow = (row: RagEvidence, nicknameContext = false, event?: (sentence: string) => string): string => {
   if (isPrivatePlayerTopic(row.sectionPath)) return "";
   const sanitized = sanitizeEvidenceContent(row.content, row);
-  if (sanitized.length < 20) return "";
-  return projectPlayerDescriptiveContent(sanitized, row, nicknameContext);
+  if (!event && sanitized.length < 20) return "";
+  return projectPlayerDescriptiveContent(sanitized, row, nicknameContext, event);
 };
 
 /**
@@ -725,10 +725,11 @@ function evidenceSourceKindOf(row: RagEvidence): RagDocumentSourceKind | null {
   return null;
 }
 
-function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nicknameContext: boolean): string {
+function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nicknameContext: boolean, event?: (sentence: string) => string): string {
   if (isPlayerDescriptiveRecordSection(row.sectionPath)) return "";
   // 🔴 원문 그대로 문장 분해한다. 전처리로 숫자를 지우고 검사하면 그 자리의 규모 추론이
-  //   살아남는다(`홈런(276개)을 쳤다` → `홈런을 쳤다`).
+  //   살아남는다(`홈런(276개)을 쳤다` → `홈런을 쳤다`). 사건 질문만 구획·사생활 검사 후
+  //   해당 사건 문장의 수치를 명시적 가림표로 대체한다. 원문 연도는 모델에 전달하지 않는다.
   // Only trailing Namu citations AFTER terminal punctuation, never a number
   // in prose, a parenthesis, a stat cell or a leading/inline bracket.
   const prose = evidenceSourceKindOf(row) === "namu_document"
@@ -744,8 +745,9 @@ function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nick
   //     ② `통산 홈런 일지` 처럼 사전에 없는 **비수치 기록 헤더는 그대로 통과**시킨다.
   //   구조 판정은 사전을 늘리지 않고도 양쪽을 닫는다.
   const clean: string[] = [];
-  for (const raw of parts) {
-    if (isPrivatePlayerTopic(raw)) continue;
+  for (const source of parts) {
+    if (isPrivatePlayerTopic(source)) continue;
+    const raw = event ? event(source) : source;
     // Only mask a calendar reference in nickname context. Other digits still
     // discard the entire sentence, and no year licenses a numeric answer.
     const part = nicknameContext ? raw.replace(/(?<![\p{N}.,+-])(?:19|20)\d{2}\s*(시즌|년)(?![차간생\p{N}])/gu,
@@ -1243,7 +1245,9 @@ export function buildRagLlmRequest(
     required: ["status", "answer"],
   };
   const scopedSystemPrompt = checkReason ? `${systemPrompt}\n${reasonContract}` : interpretationSummary
-    ? `${systemPrompt}\n${OFFICIAL_INTERPRETATION_APPLICATION_PROMPT}` : systemPrompt;
+    ? `${systemPrompt}\n${OFFICIAL_INTERPRETATION_APPLICATION_PROMPT}`
+    : systemPrompt === RAG_SYSTEM_PROMPT && evidence.some(row => row.content.includes("〔수치 비공개〕"))
+      ? `${systemPrompt}\n〔수치 비공개〕는 복원하거나 인용하지 않는다. 후보·예상은 수상 사실이 아니다.` : systemPrompt;
   sections.push(`질문: ${question}`);
   return {
     systemInstruction: { parts: [{ text: recordbook ? `${RECORDBOOK_PROMPT}\n${extras.allowRecordbookGeneral ? RECORDBOOK_GENERAL_PROMPT : "non_record/GENERAL은 이 요청에서 허용하지 않는다."}` : extras.definition ? `${systemPrompt}\n${STAT_DEFINITION_PROMPT}`

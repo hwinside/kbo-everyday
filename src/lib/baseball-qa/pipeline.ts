@@ -1,3 +1,4 @@
+import { playerEventScope } from "./rag/player-event";
 import { transferFact, transferReasonHold } from "./roster/transfer-fact";
 import { fieldingNotationDefinition } from "./fielding-notation";
 import { scanTemporalRefs } from "./stats/season-record";
@@ -5256,7 +5257,8 @@ async function answerPlayerDescriptiveQuestion(
   rosterNumber?: string | null,
 ): Promise<QaResult | null> {
   const originProject = nicknameOriginProjector(question);
-  const project = originProject ?? projectPlayerDescriptiveRow;
+  const event = originProject ? null : playerEventScope(question, candidate);
+  const project = originProject ?? event?.project ?? projectPlayerDescriptiveRow;
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
     return { status: 200, answer: SYSTEM_ERROR_ANSWER, source: "error", remaining };
@@ -5319,7 +5321,14 @@ async function answerPlayerDescriptiveQuestion(
   //   roster 블록 + 직전 턴 + 숫자 근거없음 프롬프트 계약을 갖는다. 어떤 질문(정정·
   //   복합·서술 포함)이든 LLM 이 블록 데이터 안에서 답하고, 모르는 건 모른다고 말하는
   //   것이 unsure 상용구보다 낫다("잘못을 지적하니 모르겠다고 나오는 건 더 문제").
-  if (!evidence.length && originProject) {
+  const dated = event?.resolve(evidence);
+  if (dated) {
+    const answer = composeRagAnswer(dated.answer, dated.row);
+    const sourceUrl = displayProvenanceOf(dated.row)?.url;
+    return settleThroughDurableBoundary({ source: "rag", answer, sourceUrl }, answer,
+      { userId, question, questionNorm, remaining, deps });
+  }
+  if (dated === null || (!evidence.length && (originProject || event))) {
     return settleThroughDurableBoundary({ source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
       { userId, question, questionNorm, remaining, deps });
   }
@@ -5367,7 +5376,8 @@ async function answerPlayerDescriptiveQuestion(
   }
 
   const parsed = validateRagResponse(llm.text, { rosterNumber: rosterAnswer ? rosterNumber : null });
-  const validated = screenPlayerPrivacy(parsed);
+  const validated: ValidatedRagAnswer = parsed.kind === "grounded" && event?.unsafeAnswer(parsed.answer)
+    ? { kind: "insufficient", reason: "model_insufficient" } : screenPlayerPrivacy(parsed);
   const observation = ragObservation("player", question, validated);
   if (rosterAnswer && validated.kind === "insufficient") {
     const final: StoredQaFinal = { answer: rosterAnswer, source: "kbo_structured", ...observation };

@@ -299,6 +299,89 @@ async function run(): Promise<void> {
     assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
     assert.equal(result.source, "unsure");
   }
+  // A wh-question alone is not evidence that its object is a nickname.
+  for (const [name, topic] of [["원태인", "주무기가"], ["박승규", "롤모델이"], ["손주영", "제일 좋은 공이"],
+    ["배찬승", "좋아하는 가수가"], ["김택연", "구종이"], ["나성범", "약한 공이"]]) {
+    const question = `${name} ${topic} 뭐야`;
+    let seen = "";
+    const { deps } = makeDeps({ loadPlayers: async () => [{ ...MOON, name }],
+      searchRag: async () => [{ ...MOON_EVIDENCE, content: `${topic} 화제에 올랐다. 동료들은 그 이야기를 인터뷰에서 자세히 소개했다.` }],
+      callRagLlm: async (_, rows) => { seen = rows[0].content;
+        return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }; },
+    });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, /인터뷰/, question);
+  }
+  {
+    let calls = 0;
+    const { deps } = makeDeps({ searchRag: async () => [MOON_EVIDENCE],
+      callRagLlm: async () => { calls++; throw Error("missing nickname"); } });
+    const result = await answerQuestion("u1", "문보경 왜 불곰이야", deps);
+    assert.deepEqual([calls, result.source], [0, "unsure"]);
+  }
+  for (const [content, expected] of [
+    ["문보경은 2023년 플레이오프에 출전했다.", true],
+    ["2023년 플레이오프에 출전한 선수는 문보경의 동료였다.", false],
+    ["문보경은 2023년 플레이오프에 출전하지 못했다.", false],
+    ["문보경은 2023년 플레이오프와 한국시리즈에 출전했다.", false],
+    ["문보경은 2023년 플레이오프에 출전했다. 문보경은 2024년 플레이오프에 출전했다.", false],
+  ] as const) {
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }) });
+    const result = await answerQuestion("u1", "문보경 플레이오프 언제 출전했어?", deps);
+    assert.equal(/2023년.*플레이오프/.test(result.answer), expected, content);
+  }
+  for (const [question, content] of [
+    ["문보경 신인왕 받았어?", "2022년 신인왕 후보에 올랐다. 문보경은 수비가 좋은 내야수다."],
+    ["문보경 신인왕 언제 받았어?", "2021년 신인왕은 김철수가 됐지만, 다음 해 신인왕은 문보경이 되었다."],
+    ["문보경 신인왕 언제 받았어?", "2022년 신인왕은 문보경의 동료인 김철수가 되었다."],
+    ["문보경 신인왕 언제 받았어?", "2021년에는 후보였지만 이듬해 신인왕은 문보경이 되었다."],
+    ["문보경 플레이오프 언제 출전했어?", "2022년 플레이오프에는 문보경이 결장했다."],
+  ]) {
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL,
+        answer: "문보경은 신인왕을 수상했습니다." }), inputTokens: 1, outputTokens: 1 }),
+    });
+    assert.equal((await answerQuestion("u1", question, deps)).source, "unsure", content);
+  }
+  // A model cannot grant itself a year, promote a candidate, or copy a stat.
+  for (const [question, content, expected] of [
+    ["문보경 신인왕 언제 받았어?", "2022년 개막전 미디어데이에서 감독이 신인왕 후보가 없다고 답변했지만, 막상 신인왕은 LG 소속인 문보경이 되었다.", /2022년.*신인왕/],
+    ["문보경 신인왕 언제 받았어?", "2021년 신인왕 후보로 거론됐고 수상할 것으로 예상됐다.", null],
+    ["문보경 신인왕 언제 받았어?", "2021년 신인왕 후보였지만 2022년 신인왕은 문보경이 되었다.", null],
+    ["문보경 신인왕 언제 받았어?", "2021년에는 같은 팀 동료 김철수가 신인왕을 수상했다.", null],
+    ["문보경 신인왕 언제 받았어?", "2021년 데뷔와 함께 신인왕을 수상했다.", null],
+    ["문보경 신인왕 언제 받았어?", "2021년부터 활약했다. 문보경은 신인왕을 수상했다.", null],
+    ["문보경 신인왕 언제 받았어?", "2021년 문보경은 신인왕을 수상하지 못했다.", null],
+    ["문보경 신인왕 언제 받았어?", "2021년 문보경은 신인왕을 수상했다는 소문이 돌았다.", null],
+    ["문보경 신인왕 언제 받았어?", "문보경은 2021년 신인왕을 수상했다.[4]", /2021년.*신인왕/],
+  ] as const) {
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL,
+        answer: "문보경은 신인왕을 수상했습니다." }), inputTokens: 1, outputTokens: 1 }),
+    });
+    const answer = await answerQuestion("u1", question, deps);
+    if (expected) assert.match(answer.answer, expected, content);
+    else assert.equal(answer.source, "unsure", content);
+  }
+  for (const [question, content, clue, reply, expected] of [
+    ["문보경 2022년 플레이오프 활약 알려줘", "2022년 플레이오프 3차전 7회 말에 터뜨린 역전 2점 홈런", /역전.*홈런/, "플레이오프에서 역전 홈런을 쳤습니다.", "rag"],
+    ["문보경 2022년 플레이오프 활약 알려줘", "2022년 플레이오프에서 2점 홈런을 터뜨렸다.", /홈런/, "플레이오프에서 2점 홈런을 쳤습니다.", "unsure"],
+    ["문보경 짝수 해 징크스가 뭐야?", "2024년과 2026년 부진으로 짝수 해 징크스라는 말이 나왔다.", /짝수 해/, "짝수 해에 부진했다는 팬들의 표현입니다.", "rag"],
+    ["문보경 짝수 해 징크스가 뭐야?", "2024년과 2026년 부진으로 짝수 해 징크스라는 말이 나왔다.", /짝수 해/, "2024년에 부진했습니다.", "unsure"],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => {
+      const row = { ...MOON_EVIDENCE, content };
+      return [{ ...row, content: project!(row) }];
+    }, callRagLlm: async (_, rows) => { seen = rows.map(row => row.content).join(" ");
+      return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: reply }), inputTokens: 1, outputTokens: 1 }; },
+    });
+    const result = await answerQuestion("u1", question, deps);
+    assert.match(seen, clue, content);
+    assert.doesNotMatch(seen, /[0-9]/);
+    assert.equal(result.source, expected, question);
+  }
   // Full pipeline: late single-player search, not a larger phrase allowlist.
   for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
     let searches = 0;
