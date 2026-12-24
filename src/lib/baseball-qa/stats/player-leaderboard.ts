@@ -1,3 +1,4 @@
+import { FULL_ENTRY_PITCHER_IDS } from "../../stats/full-entry-roster";
 import { rankByStat } from "../../stats/title-rankings";
 import { readRankPlayerId } from "./rank-request-context";
 import { recordPlayerNamesMatch } from "./record-player-identity";
@@ -253,8 +254,19 @@ export async function individualRank(
     const pool = rankByStat(eligible, statKey) as ((typeof eligible)[number] & { rank: number })[];
     const ties = new Map<number, number>();
     for (const r of pool) ties.set(r.rank, (ties.get(r.rank) ?? 0) + 1);
-    if (!pool.length) return hold;
     const stamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(at);
+    if (!pool.length) {
+      // A filtered empty list alone cannot distinguish missing stats from no qualifiers.
+      if (key !== "era" || !club || player || eligible.length ||
+          ids.size !== FULL_ENTRY_PITCHER_IDS.length || !FULL_ENTRY_PITCHER_IDS.every(id => ids.has(id)) ||
+          !rows.some(row => row.team === club) ||
+          !rows.every(row => [0, 1, "0", "1"].includes(row.qualifiedRate as number)) ||
+          !rows.some(row => Number(row.qualifiedRate) === 1)) return hold;
+      return {
+        source: "kbo_structured" as const,
+        answer: `${stamp} 기록실 기준, ${club} 투수 중 규정이닝을 채운 선수가 없습니다.`,
+      };
+    }
     const prefix = `${SUPPORTED_SEASON}시즌 ${stamp} 기준 ${club ? `${club} 선수 중` : "KBO"} ${pitching ? "투수" : "타자"} ${label === "era" ? "평균자책점" : label}${qualified ? ` (${qualified} 충족)` : ""}`;
     const ok = (answer: string) => ({ source: "kbo_structured" as const, answer });
     const describe = (r: (typeof pool)[number]) => `${ties.get(r.rank)! > 1 ? "공동 " : ""}${r.rank}위`;
