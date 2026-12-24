@@ -1,5 +1,4 @@
 import { transferFact, transferReasonHold } from "./roster/transfer-fact";
-import { nicknameMeaning, resemblanceReply } from "./nickname-meaning";
 import { fieldingNotationDefinition } from "./fielding-notation";
 import { scanTemporalRefs } from "./stats/season-record";
 import { BASEBALL_RULES_INTRO, BASEBALL_TERMS_INTRO, BASEBALL_LEAGUE_PROMPT } from "./topic-introduction";
@@ -5210,19 +5209,30 @@ function screenPlayerPrivacy(result: ValidatedRagAnswer): ValidatedRagAnswer {
 
 // Keep a nickname mention and its neighbours. Evidence can span sentences;
 // the model must distinguish an origin from mere usage, not match a verb list.
-function nicknameOriginProjector(question: string): typeof projectPlayerDescriptiveRow | null {
+function nicknameOriginProjector(question: string, player: string): typeof projectPlayerDescriptiveRow | null {
   const q = question.normalize("NFKC").replace(/[“”‘’'"「」?!？]/gu, "").trim();
-  if (!/왜|이유|유래|어쩌다|어째서|배경/u.test(q)) return null;
+  const subject = q.replace(player, "").trim().replace(/^(?:의|은|는|이|가|선수의?)\s+/u, "").replace(/^별명\s+/u, "");
+  const meaning = /^(.+?)(?:이|가|은|는|의|란)?\s*(?:(?:무슨|어떤)\s*)?(?:뜻|의미|유래|뭐야|뭔가요|뭐예요|뭐에요)/u.exec(subject)?.[1]?.trim();
+  const origin = /왜|이유|유래|어쩌다|어째서|배경/u.test(q);
+  if (!origin && (!meaning || /(?:별명|별칭|애칭|장점|단점|강점|약점|특징|스타일|징크스|포지션|장단점)$/u.test(meaning))) return null;
   const target = /([가-힣A-Za-z]+?)(?:이?라고|이?라\s*불|이?라는\s*별명)/u.exec(q)?.[1]
     ?? /(?:왜|어째서)\s+(.+?)(?:이?야|이?였어|이?에요|인가요)$/u.exec(q)?.[1]
-    ?? /([^\s]+?)(?:이|가)\s*왜\s*별명/u.exec(q)?.[1];
+    ?? /([^\s]+?)(?:이|가)\s*왜\s*별명/u.exec(q)?.[1]
+    ?? meaning;
   if (!target && !/별명|별칭|애칭|불리|불려|부르/u.test(q)) return null;
   if (!target || /^(?:별명|별칭|애칭)$/u.test(target)) return projectPlayerDescriptiveRow;
-  const key = normalizeKey(target);
+  const key = normalizeKey(target).replace(/[^가-힣a-zA-Z0-9]/gu, "");
+  // Bind whole labels (including spaced names), not prefixes of other nicknames.
+  const particle = /(?:[이가은는을를의로도와과]|으로|이?라[고는서]?|이?라고도|이?다|인데|에서|(?:이었|였)다고?)?/u;
+  const label = key && new RegExp(
+    `(?:^|[^가-힣a-z0-9])${[...key].join("\\s*")}${particle.source}(?=$|[^가-힣a-z0-9])`, "iu",
+  );
   return row => {
     const sentences = projectPlayerDescriptiveRow(row, true).split(/(?<=[.!?。])\s+/u);
-    const hits = sentences.map(sentence => normalizeKey(sentence).includes(key));
-    return sentences.filter((_, i) => hits[i - 1] || hits[i] || hits[i + 1]).join(" ");
+    const hits = sentences.map(sentence => label && label.test(sentence.normalize("NFKC")));
+    // Keep adjoining context for origin questions, not another named explanation.
+    return sentences.filter((sentence, i) => hits[i] || (origin && (hits[i - 1] || hits[i + 1])
+      && !/다른\s*별명|(?:은|는)\s+.*별명|(?:이?라고|이?라서)\s*불/u.test(sentence))).join(" ");
   };
 }
 
@@ -5256,7 +5266,7 @@ async function answerPlayerDescriptiveQuestion(
   rosterAnswer?: string | null,
   rosterNumber?: string | null,
 ): Promise<QaResult | null> {
-  const originProject = nicknameOriginProjector(question);
+  const originProject = nicknameOriginProjector(question, candidate.name);
   const project = originProject ?? projectPlayerDescriptiveRow;
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
@@ -5394,9 +5404,8 @@ async function answerPlayerDescriptiveQuestion(
     });
     return { status: 200, answer, source: matchPath, remaining, ...attribution };
   }
-  const resemblance = originProject && resemblanceReply(question, evidence[0].content);
-  const body = resemblance ?? (candidate.team === "KIA"
-    ? validated.answer.replace(/케이\s*아이\s*(?:티|이)?\s*에이/gu, candidate.team) : validated.answer);
+  const body = candidate.team === "KIA"
+    ? validated.answer.replace(/케이\s*아이\s*(?:티|이)?\s*에이/gu, candidate.team) : validated.answer;
   const answer = composeRagAnswer(body, evidence[0]);
   // 본문에는 표시명만 들어간다. 링크는 payload 로 실어 클라가 그 문구에 앵커를 씌운다.
   // allowlist 밖이면 null — payload 에도 링크를 싣지 않는다.
@@ -6425,9 +6434,6 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     return settleThroughDurableBoundary({ source: "blocked", answer: BLOCKED_ANSWER }, null,
       { userId, question, questionNorm, remaining, deps });
   }
-  const meaning = nicknameMeaning(question);
-  if (meaning) return settleThroughDurableBoundary({ source: "dictionary", answer: meaning }, meaning,
-    { userId, question, questionNorm, remaining, deps });
   const notation = fieldingNotationDefinition(question);
   if (notation) {
     await deps.log({ userId, question, questionNorm, matchPath: "dictionary", answer: notation, inputTokens: null, outputTokens: null });

@@ -288,6 +288,7 @@ async function run(): Promise<void> {
     ["문보경 왜 문학 차은우야", "다른 별명을 인터뷰에서 밝혔다. 별명이 따로 있다. 문학 차은우 - 2024 시즌부터 외모로 화제를 모았다. 그래서 팬들이 문학 차은우라 부른다. 20홈런을 쳤다.", /외모/],
     ["문보경 왜 택쪽이라고 불러", "하는 행동이 금쪽이 같다면서 택쪽이라고도 불린다.", /금쪽이/],
     ["문보경 별명이 왜 꼬부기였어", "친구들이 꼬부기라고 불렀다. 친구들은 그 캐릭터를 닮았다고 했다.", /캐릭터/],
+    ["문보경 별명이 왜 꼬부기였어", "학창 시절 별명은 꼬부기였다고 한다. 친구들은 그 캐릭터를 닮았다고 했다.", /캐릭터/],
     ["문보경 왜 호야라고 불려", "별명은 호야. 동료 선수가 지어 준 별명이라고 한다.", /동료/],
     ["문보경 빠또가 왜 별명이야", "학창 시절에는 빠른 또라이, 줄여서 빠또가 별명이었다고 한다.", /빠른/],
   ] as const) {
@@ -299,32 +300,35 @@ async function run(): Promise<void> {
     assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
     assert.equal(result.source, "unsure");
   }
-  for (const [question, fact] of [
-    ["문학 차은우는 어떤 의미야?", /조병현.*외모/], ["택쪽이는 무슨 뜻?", /김택연.*금쪽이/],
-    ["호라웃이 무슨 뜻이야", /김호령.*마이크 트라웃/], ["갓드래곤워터가 뭐야", /신윤후.*신용수/],
-    ["김호령의 호라웃 뜻 알려줘", /김호령.*마이크 트라웃/], ["갓 드래곤 워터란?", /신윤후.*신용수/],
-  ] as const) {
+  // A different nickname must not substitute for a missing or sanitized target.
+  for (const question of ["양석환 양나양이 뭐야", "양석환의 양나양 뜻 알려줘", "양석환 양나양은 무슨 의미야?", "양석환 왜 양나양이야"]) {
     let calls = 0;
-    const unexpected = async (): Promise<never> => { calls++; throw Error("unnecessary model"); };
-    const { deps } = makeDeps({ callLlm: unexpected, callRagLlm: unexpected, searchRag: unexpected });
-    const answer = await answerQuestion("u1", question, deps);
-    assert.match(answer.answer, fact, question);
-    assert.equal(answer.source, "dictionary");
-    assert.equal(calls, 0);
-  }
-  for (const question of ["김도영 호라웃 뜻", "호라웃 홈런 몇 개", "호라웃이랑 갓드래곤워터 비교", "호라웃 말고 다른 별명"]) {
-    const { deps } = makeDeps();
-    assert.notEqual((await answerQuestion("u1", question, deps)).source, "dictionary", question);
-  }
-  {
+    let searches = 0;
+    const unexpected = async (): Promise<never> => { calls++; throw Error("unrelated nickname"); };
     const { deps } = makeDeps({
-      searchRag: async () => [{ ...MOON_EVIDENCE, content: "별명은 또치. 닮았다고 해서 붙여졌는데, 본인은 부정하고 있다." }],
-      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL,
-        answer: "공룡 캐릭터 또치를 닮아서 생긴 별명입니다." }), inputTokens: 1, outputTokens: 1 }),
+      loadPlayers: async () => [{ ...MOON, name: "양석환" }],
+      searchRag: async () => {
+        searches++;
+        return [{ ...MOON_EVIDENCE, content: "2년차가 된 2015년도에 양나양이라는 별명을 얻었다. 다른 별명은 남성 팬으로 불린 일에서 비롯됐다. 양나양말은 줄무늬 때문에 생긴 별명이다." }];
+      },
+      callRagLlm: unexpected, callLlm: unexpected,
     });
-    const result = await answerQuestion("u1", "문보경 왜 또치야", deps);
-    assert.match(result.answer, /또치.*닮/);
-    assert.doesNotMatch(result.answer, /공룡|타조|캐릭터/);
+    const result = await answerQuestion("u1", question, deps);
+    assert.deepEqual([searches, calls, result.source], [1, 0, "unsure"], question);
+  }
+  for (const question of ["문보경 별빛이 뭐야", "문보경 별빛은 무슨 뜻이야", "문보경 별빛 유래 알려줘"]) {
+    let seen = "";
+    const { deps } = makeDeps({
+      searchRag: async () => [{ ...MOON_EVIDENCE, content: "다른 별명은 인터뷰에서 나왔다. 반짝이는 수비로 별빛이라는 별명을 얻었다. 북극곰은 체격 때문에 붙은 별명이다." }],
+      callRagLlm: async (_, rows) => {
+        seen = rows[0].content;
+        return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "별빛은 반짝이는 수비로 얻은 별명입니다." }), inputTokens: 1, outputTokens: 1 };
+      },
+    });
+    const result = await answerQuestion("u1", question, deps);
+    assert.match(seen, /반짝이는/, question);
+    assert.doesNotMatch(seen, /인터뷰|북극곰/, question);
+    assert.equal(result.source, "rag", question);
   }
   // Full pipeline: late single-player search, not a larger phrase allowlist.
   for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
