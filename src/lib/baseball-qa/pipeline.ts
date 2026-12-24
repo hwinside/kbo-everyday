@@ -6,7 +6,7 @@ import { fingerprintEvidence, readEvidenceFingerprints, type EvidenceFingerprint
 import { readScenarioContext, type ScenarioContext } from "./scenario-context";
 import { prepareOfficialEvidence } from "./rag/official-sibling-evidence";
 import { collectConversationTeamCandidates } from "./conversation-team-candidates";
-import { explainDeliveredHold, renderRagHold } from "./rag/hold-answer";
+import { explainDeliveredHold, RAG_NEUTRAL_HOLD, renderRagHold } from "./rag/hold-answer";
 import { renderGameConversation, type GameConversationInput, type GameConversationResult } from "./game-conversation";
 import { selectOriginContextTurn } from "./context";
 import { resolveTermOrigin, VERIFIED_TERM_ORIGINS } from "./term-origin";
@@ -5170,6 +5170,23 @@ async function answerSeasonRecordQuestion(
   return settle(RECORD_MISSING_ANSWER, "blocked", "blocked");
 }
 
+// This is a last resort, not an early route. Preserve the structured record,
+// ranking, transfer and roster contracts even when those routes lack data.
+function reservedPlayerQuestion(question: string): boolean {
+  const q = question.normalize("NFKC").toLowerCase();
+  const tokens = questionTokens(q);
+  return hasCareerMetricTerm(q) || isRankAsk(q) || NUMERIC_VALUE_ASK.test(q) ||
+    STAT_WORDS.some(word => tokenMatches(tokens, word)) ||
+    /실책|성적|순위|등번호|체중|몸무게|나이|연봉|몸값|통산|우승|이적|트레이드|계약|입단|소속|[12]군\s*(?:갔|내려갔)/u.test(q);
+}
+
+// Snapshot prose is not evidence of current fitness, selection or future deals.
+function requiresFreshPlayerEvidence(question: string): boolean {
+  const q = question.normalize("NFKC").replace(/\s+/gu, "");
+  return /햄스트링|부상|회복|완치|다쳤|다친|재활|나았|나앗|나은거|복귀|통증|몸상태|결장|말소|콜업|엔트리|근황|재계약|방출|은퇴예정|이적설|트레이드설|전망|예상|할것같|할거같/u.test(q) ||
+    /(?:1군|일군).*(?:왜|언제|안올|못올|올라올)|(?:왜|언제|안올|못올|올라올).*(?:1군|일군)/u.test(q);
+}
+
 async function answerPlayerDescriptiveQuestion(
   userId: string,
   question: string,
@@ -6994,7 +7011,15 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     if (historical) return historical;
   }
 
-  if (route !== "baseball_rule_term" && !scopeGate) {
+  // Some narrative questions hit history_hold solely because of the season.
+  // Keep the official document attempt above, and never reopen a stat/rank hold.
+  const latePlayer = !enabledPlayerCandidate && !statDefinition && !statNumericGuard &&
+    recordIntent.kind === "none" && deps.enablePlayerRag && deps.searchRag && deps.callRagLlm &&
+    (scopeGate || route === "baseball_rule_term" || (route === "history_hold" && question.includes("시즌")))
+    ? resolveNamedPlayerCandidate(question, players) : null;
+  const seasonNarrative = route === "history_hold" && latePlayer && !reservedPlayerQuestion(question) &&
+    !HISTORY_CONTEXT_WORDS.some(word => word !== "시즌" && question.includes(word));
+  if (route !== "baseball_rule_term" && !scopeGate && !seasonNarrative) {
     const unbound = route === "name_suggest" ? resolveUnboundName(question, players, glossary) : null;
     // 기능 안내 문구는 **같은 판정기**로 다시 푸는다 — `name_suggest` 와 같은 계약이다.
     //   라우터는 라벨만 돌려주므로 문구에 넣을 기능명이 여기에 없다.
@@ -7489,7 +7514,7 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   }
 
   // News identity is not the biography RAG's descriptive-intent allowlist.
-  const injuryPlayer = enabledPlayerCandidate ?? resolveNamedPlayerCandidate(question, players);
+  const injuryPlayer = enabledPlayerCandidate ?? latePlayer ?? resolveNamedPlayerCandidate(question, players);
   const playerInjuryNews = injuryPlayer && recordIntent.kind === "none" && !statDefinition && deps.enableNewsRag && deps.searchNewsRag && deps.callNewsRagLlm
     ? resolvePlayerInjuryNewsCandidate(question, injuryPlayer, (deps.now ?? Date.now)()) : null;
   if (playerInjuryNews) {
@@ -7511,6 +7536,16 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     const player = players.find(p => p.kboId === injuryPlayer.entityId);
     return player ? transferReasonHold(player, (deps.now ?? Date.now)(), resolveMentionedTeam(question), reason) : null;
   };
+  const holdPlayer = () => settleThroughDurableBoundary(
+    { source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
+    { userId, question, questionNorm, remaining, deps },
+  );
+  // Official news, live roster and transfer facts have already had priority.
+  if (injuryPlayer && deps.enablePlayerRag && !reason && !statDefinition &&
+      recordIntent.kind === "none" && !isDraftQuestion(question) && requiresFreshPlayerEvidence(question)) {
+    return holdPlayer();
+  }
+
   const teamRagCandidate =
     deps.enableTeamRag && !enabledPlayerCandidate && route !== "baseball_rule_term"
       ? resolveRagTeamCandidate(question)
@@ -7630,6 +7665,16 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
     return { status: 200, answer, source: "history_hold", remaining, ...(known ? { sourceUrl: known.sourceUrl } : {}) };
   }
 
+  // Only after all authoritative routes yield. Do not change the early candidate:
+  // it suppresses news, glossary, team and game routes. Never search twice.
+  if (latePlayer && !reservedPlayerQuestion(question)) {
+    const answer = await answerPlayerDescriptiveQuestion(
+      userId, question, questionNorm, latePlayer, remaining, deps,
+      { context: context ?? undefined, rosterBlock }, false,
+    );
+    return answer ?? holdPlayer();
+  }
+
   // ③ 동일질문 캐시 (토큰 0). 맥락 의존 질문은 global 캐시를 read도 write도 하지 않는다
   // — preseed된 동일 정규화 키가 있어도 맥락 없는 답으로 오염되면 안 된다 (spec §4.1 B5).
   // ⚠️ 로스터 블록이 실리는 질문(로스터 선수 언급)도 캐시 밖이다 — 소속·포지션·등번호는
@@ -7705,7 +7750,11 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
       // A definition needs an actual explanation, not the RECORD/NARRATIVE
       // classifier's token. Keep ownership for cache/replay, and validate the
       // resulting ungrounded answer below instead of rejecting the question.
-      llm = await deps.callLlm(question, context ?? undefined, rosterBlock, statNumericGuard && !statDefinition && !reportedTermUsage, statDefinition ?? undefined);
+      // Legacy zero-hit questions may still use verified roster facts, not a generic essay.
+      const genericRoster = playerCandidate && rosterBlock
+        ? `${rosterBlock}\n선수 문서 근거 없음: 로스터로 직접 확인되는 답만 간단히 말하고, 확인되지 않는 내용은 한 문장으로 모른다고 답하세요.`
+        : rosterBlock;
+      llm = await deps.callLlm(question, context ?? undefined, genericRoster, statNumericGuard && !statDefinition && !reportedTermUsage, statDefinition ?? undefined);
       generatedGenericNow = true;
     } catch {
       // ⚠️ timeout/공급자 오류는 **우리 쪽 고장**이다 (삼순 2026-08-08 ①).

@@ -193,6 +193,43 @@ function makeDeps(overrides: Partial<QaDeps> = {}): {
 }
 
 async function run(): Promise<void> {
+  // Full pipeline: late single-player search, not a larger phrase allowlist.
+  for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 신인왕 언제 받았어?"]) {
+    let searches = 0;
+    let generic = 0;
+    const { deps, logs } = makeDeps({
+      searchRag: async (candidate) => {
+        searches++;
+        assert.equal(candidate.entityId, MOON.kboId);
+        return [MOON_EVIDENCE];
+      },
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: "문보경 선수는 LG 트윈스 소속 내야수입니다." }), inputTokens: 1, outputTokens: 1 }),
+      callLlm: async () => { generic++; throw new Error("unexpected generic fallback"); },
+    });
+    const result = await answerQuestion("u1", question, deps);
+    assert.deepEqual([searches, generic, result.source, logs.length], [1, 0, "rag", 1], question);
+  }
+  for (const question of ["문보경 실책 수", "문보경 홈런 몇 개", "문보경 타율", "문보경과 구자욱 비교", "양현종", "문보경 햄스트링 다 나았어?", "문보경 재계약 할것같아?", "문보경 재계약 가능성 알려줘", "문보경 햄스트링 상태 알려줘"]) {
+    let searches = 0;
+    const { deps } = makeDeps({
+      searchRag: async () => { searches++; return [MOON_EVIDENCE]; },
+      callRagLlm: async () => { throw new Error("unexpected wiki"); },
+    });
+    const result = await answerQuestion("u1", question, deps);
+    assert.equal(searches, 0, question);
+    if (/햄스트링|재계약/.test(question)) assert.equal(result.source, "unsure", question);
+  }
+  for (const evidence of [[], [{ ...MOON_EVIDENCE, content: "2022년 30홈런 100타점" }]]) {
+    let generic = 0;
+    const { deps } = makeDeps({
+      searchRag: async () => evidence,
+      callRagLlm: async () => { throw new Error("no usable evidence"); },
+      callLlm: async () => { generic++; throw new Error("no speculation"); },
+    });
+    const result = await answerQuestion("u1", "문보경 잘해?", deps);
+    assert.deepEqual([result.source, result.answer, generic], ["unsure", RAG_NEUTRAL_HOLD, 0]);
+  }
+
   // ── 0. 대상 목록 계약 ────────────────────────────────────────────────────
   assert.equal(S2B_TARGET_PLAYERS.length, 16, "S2b 슬라이스는 소수(10~20명) 대상이어야 한다");
   assert.ok(S2B_TARGET_PLAYERS.some((player) => player.kboId === MOON.kboId), "문보경(69102)은 데모 기준점이라 필수다");
