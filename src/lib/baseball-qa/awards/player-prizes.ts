@@ -9,6 +9,7 @@ const hold = { source: "history_hold", answer: "해당 선수의 수상 연도�
 // A title alone is a shorthand lookup. With more context require a question
 // about the award itself, not just a title modifying the player's name.
 function asksForAward(scope: string) {
+  if (/트레이드|이적|방출|지명|부상|수술|입단|계약|군대|입대|전역|복귀/u.test(scope)) return false;
   const text = scope.replace(/kbo|한국프로야구|선수/gu, "").replace(/^[은는이가의도을를에]+/u, "");
   if (/^(?:수상자?)?(?:야|였어|였나|었어|었나|인가요?|지|죠|맞아|맞지|아니야|임|냐|예요|에요|알려줘)?$/u.test(text)) return true;
   if (/수상(?:여부|횟수|이력|내역|기록|시기|연도|경력)|(?:받은|받았던|탄|탔던|수상한)(?:해|연도|년도|시즌)/u.test(text)) return true;
@@ -64,7 +65,7 @@ function lookupPrize(question: string, players: PlayerRef[], requireWin: boolean
   // A title before a player's name need not scope the stats to the award season.
   if (detail === "성적") {
     const atAward = /(?<!어)때|당시|받(?:은|던|았던)(?:해|시즌)|받고|수상한해|수상한시즌|수상시즌|수상연도|탔던해|탄해/u.test(rest)
-      || q.includes(`${term}시즌`) || /(?:으?로|치고|찍고|하고|쳐서|넘겨|넘기고|기록해서)(?:됐|되|받|탔|수상)/u.test(rest);
+      || q.includes(`${term}시즌`) || /(?:으?로|치고|찍고|하고|쳐서|넘겨서?|넘기고|거두고|올리고|때리고|해서)(?:됐|되|받|탔|수상)/u.test(rest);
     if (!atAward) return null;
   }
   if (detail) return { ...hold, answer: `수상 연도 자료만으로는 질문하신 ${detail} 정보를 확인할 수 없습니다.` };
@@ -76,7 +77,9 @@ function lookupPrize(question: string, players: PlayerRef[], requireWin: boolean
   if (year !== null && (year < 1982 || year > table.through || /부터|까지|이후|이전|당시|년생|년차|월|일자|전후|다음해|[∼–-]/u.test(rest) || /\d(?:년도?|시즌)?\s*~/u.test(question))) return hold;
   const scope = season ? rest.replace(season[0], "") : rest;
   if (targets.length !== 1 || matches.length !== 1 || /\d|올해|이번|작년|지난|내년|올시즌|최근|최초|처음|마지막|몇월|며칠|몇일|[~∼]/u.test(scope)) return hold;
-  if (!asksForAward(scope)) return null;
+  // A leading title may describe the player. For name-first queries preserve
+  // the established lookup after the shared scope and stat guards above.
+  if (q.indexOf(term) < q.indexOf(name.toLowerCase()) && !asksForAward(scope)) return null;
   const kind = /신인/u.test(term) ? "rookie" : /골/u.test(term) ? "gg" : /한국시리즈|코시|ks/u.test(term) ? "ks" : "mvp";
   // Report rows under the registered name, not a career total attributed to one identity.
   const rows = table.rows.filter(([key,, who]) => key === kind && who === name)
