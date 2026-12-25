@@ -12,6 +12,7 @@
  */
 
 import assert from "node:assert/strict";
+import { playerPrizeYears } from "../../src/lib/baseball-qa/awards/player-prizes";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -214,6 +215,47 @@ async function run(): Promise<void> {
     if (!years.length) assert.match(result.answer, /수상 기록이 없/);
     else assert.deepEqual(result.answer.match(/\d{4}년/g), years.map(y => `${y}년`));
   }
+  // An award can describe the player, not the period of the requested stats.
+  for (const question of [
+    "신인왕 문동주 올해 성적 어때", "MVP 김도영 올해 홈런 몇 개야",
+    "MVP 김도영 홈런 몇 개야",
+    "MVP 김도영 2024년 홈런 몇 개야",
+    "골든글러브 박민우 타율 얼마야",
+    "신인왕 강백호 2018년 타율 알려줘",
+    "신인왕 허인서 성적 알려줘",
+    "골글 포수 양의지 홈런 몇 개",
+    "MVP 구자욱 타점 알려줘",
+    "신인왕 문동주 평균자책점",
+    "신인왕 소형준 몇 승이야",
+    "골든글러브 수상자 김주원 도루 몇 개야",
+    "신인왕 문동주 지난 시즌 성적",
+    "MVP 김도영 올 시즌 도루",
+    "MVP 김도영 2024시즌 타율",
+    "골든글러브 받은 양의지 요즘 타율 어때", "골글 받은 김주원 이번 시즌 도루 몇 개야",
+  ]) assert.equal(playerPrizeYears(question, [{ name: "김주원", kboId: "51105" }]), null, question);
+  for (const [question, reason] of [
+    ["이정후 메이저리그 신인왕 받았어?", /해외/],
+    ["이정후 MLB MVP 받은 해", /해외/],
+    ["이승엽 NPB MVP 받았어?", /해외/],
+    ["양현종 MVP 받은 해에 몇 승 했어", /성적/],
+    ["김도영 MVP 시즌 타율", /성적/],
+    ["문동주 신인왕 시즌 평균자책점", /성적/],
+    ["김도영 홈런 몇 개로 MVP 됐어", /성적/],
+    ["김도영 MVP 타율 몇으로 받았어", /성적/],
+    ["김도영 몇 개로 MVP 됐어", /성적/],
+    ["김도영 MVP 때 홈런 몇 개였어", /성적/],
+    ["양현종 MVP 받은 해 성적과 올해 성적 비교", /성적/],
+    ["이정후 MLB MVP 올해 성적 어때", /해외/],
+    ["이정후 MVP 받고 연봉 얼마 됐어", /연봉/],
+    ["오지환 골든글러브 어느 포지션으로 받았어", /포지션/],
+    ["문동주 2022년과 2023년 신인왕이야?", /확인/],
+    ["문동주 2029년 신인왕이야?", /확인/],
+  ] as const) {
+    const result = await answerQuestion("u1", question, makeDeps().deps);
+    assert.equal(result.source, "history_hold", question);
+    assert.match(result.answer, reason, question);
+    assert.doesNotMatch(result.answer, /\d{4}년/, question);
+  }
   for (const question of ["문보경 월간 MVP 언제야", "문보경 신인왕 후보였어?", "문보경 한국시리즈 MVP와 골든글러브 수상 연도"]) {
     const { deps } = makeDeps();
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
@@ -223,6 +265,14 @@ async function run(): Promise<void> {
     ["오지환 한국시리즈 엠브이피 받은 적 있어?", /2023년.*당시 LG/],
     ["이승엽 MVP 받은 해", /1997년.*삼성.*1999년.*삼성.*2001년.*삼성.*2002년.*삼성.*2003년.*삼성/],
     ["문동주 신인왕이었어?", /2023년.*당시 한화/],
+    ["문동주 2022년에 신인왕 받았지?", /2022년.*아니.*2023년.*한화/],
+    ["문동주 2023년 KBO 신인왕 맞아?", /2023년.*한화/],
+    ["박병호 2013년 MVP였어?", /2013년.*넥센/],
+    ["오지환 2024년 한국시리즈 MVP 맞지?", /2024년.*아니.*2023년.*LG/],
+    ["강민호는 골글 몇 개야", /2008년.*2024년/],
+    ["양의지 골든글러브 총 몇개 받았어", /2014년.*2025년/],
+    ["이승엽 MVP 몇 개 있어", /1997년.*2003년/],
+    ["최정 골글 몇개나 탔어", /2011년.*2022년/],
     ["박병호 MVP", /2012년.*넥센.*2013년.*넥센/],
     ["김광현 MVP 받은 적 있어?", /2008년.*당시 SK/],
     ["양현종 한국시리즈 MVP였나", /2017년.*당시 KIA/],
