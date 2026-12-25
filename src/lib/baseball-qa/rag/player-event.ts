@@ -35,9 +35,9 @@ export function playerEventScope(question: string, playerName: string) {
   };
   const transform = (raw: string) => {
     // Both halves of a contrast matter, even when only the lead names the event.
-    if (jinx && raw.includes("징크스") && !focus(raw)) return "";
+    if (jinx && (game || qualifier.endsWith("전")) && raw.includes("징크스") && !focus(raw)) return "";
     const gamesInText = raw.match(GAME);
-    if (game && gamesInText && (gamesInText.length !== 1 || !focus(raw) || uncertain.test(raw))) return "";
+    if (game && gamesInText && (new Set(gamesInText).size !== 1 || !focus(raw) || uncertain.test(raw))) return "";
     if (raw.includes(MASK)) return raw;
     const years = raw.match(YEAR) ?? [];
     if (requested.length && (years.length || focus(raw)) && (years.length !== 1 || years[0] !== requested[0])) return "";

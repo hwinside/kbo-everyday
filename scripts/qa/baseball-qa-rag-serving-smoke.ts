@@ -367,12 +367,36 @@ async function run(): Promise<void> {
     ["문보경 홀수해 징크스", "짝수 해 징크스가 있어 좋은 성적을 내지 못했다."],
     ["문보경 준플레이오프 활약", "플레이오프에 선발로 나와 결승 적시타를 기록했다."],
   ]) {
+    const routes: boolean[] = [];
     let calls = 0;
-    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
-      callRagLlm: async () => { calls++; throw Error("unrelated evidence"); },
-      callLlm: async () => { calls++; throw Error("generic fallback"); } });
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => {
+      routes.push(project === projectPlayerDescriptiveRow);
+      return [{ ...MOON_EVIDENCE, content }];
+    }, callRagLlm: async () => {
+      calls++;
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    }, callLlm: async () => { throw Error("generic fallback"); } });
     const result = await answerQuestion("u1", question, deps);
-    assert.deepEqual([calls, result.source], [0, "unsure"], question);
+    assert.deepEqual(routes, [false, true], question);
+    assert.ok(calls <= 1);
+    assert.equal(result.source, "unsure", question);
+  }
+  for (const [question, content, clue] of [
+    ["문보경 짝수 해 징크스", "짝수 시즌에만 부진하는 징크스가 있다는 평가를 받았다.", /짝수 시즌/],
+    ["문보경 한국시리즈 활약", "2026년 한국시리즈에서 활약하며 한국시리즈 MVP를 받았다.", /한국시리즈 MVP/],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async () => [
+      { ...MOON_EVIDENCE, content: question.includes("징크스") ? "짝수 해 징크스라는 팬들의 이야기가 이어지고 있다." : content },
+      { ...MOON_EVIDENCE, content }, { ...MOON_EVIDENCE, content: "가을 무대에서 타격과 수비 모두 좋은 모습을 보였다." },
+    ], callRagLlm: async (_, rows) => {
+      seen = rows.map(r => r.content).join(" ");
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    } });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, clue);
+    assert.match(seen, /가을 무대/);
+    assert.doesNotMatch(seen, /\p{N}/u);
   }
   // Numeric sentences on either side of a contrast must survive together.
   for (const [question, content, clue] of [
@@ -436,9 +460,8 @@ async function run(): Promise<void> {
       callLlm: async () => { generic++; throw new Error("unexpected generic fallback"); },
     });
     const result = await answerQuestion("u1", question, deps);
-    // The supplied profile has no evidence for these events.
-    const expected = /징크스|플레이오프/u.test(question) ? "unsure" : "rag";
-    assert.deepEqual([searches, generic, result.source, logs.length], [1, 0, expected, 1], question);
+    const expectedSearches = /징크스|플레이오프/u.test(question) ? 2 : 1;
+    assert.deepEqual([searches, generic, result.source, logs.length], [expectedSearches, 0, "rag", 1], question);
   }
   for (const question of ["문보경 실책 수", "문보경 홈런 몇 개", "문보경 타율", "문보경과 구자욱 비교", "양현종", "문보경 햄스트링 다 나았어?", "문보경 재계약 할것같아?", "문보경 재계약 가능성 알려줘", "문보경 햄스트링 상태 알려줘"]) {
     let searches = 0;

@@ -5256,9 +5256,10 @@ async function answerPlayerDescriptiveQuestion(
   verifiedTransfer?: () => ReturnType<typeof transferReasonHold>,
   rosterAnswer?: string | null,
   rosterNumber?: string | null,
+  skipEvent = false,
 ): Promise<QaResult | null> {
   const originProject = nicknameOriginProjector(question);
-  const event = originProject ? null : playerEventScope(question, candidate.name);
+  const event = originProject || skipEvent ? null : playerEventScope(question, candidate.name);
   const project = originProject ?? event?.project ?? projectPlayerDescriptiveRow;
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
@@ -5266,7 +5267,7 @@ async function answerPlayerDescriptiveQuestion(
   };
 
   // 수요 기록은 ingestion 우선순위 신호일 뿐이라 실패해도 답변 경로를 막지 않는다.
-  if (deps.recordRagDemand) {
+  if (!skipEvent && deps.recordRagDemand) {
     try {
       await deps.recordRagDemand([candidate.sourceKey]);
     } catch {
@@ -5323,8 +5324,12 @@ async function answerPlayerDescriptiveQuestion(
   //   복합·서술 포함)이든 LLM 이 블록 데이터 안에서 답하고, 모르는 건 모른다고 말하는
   //   것이 unsure 상용구보다 낫다("잘못을 지적하니 모르겠다고 나오는 건 더 문제").
   // Check the final, sanitized window, even if the search adapter skipped projection.
-  if (event) evidence = evidence.filter(row => event.focus(row.content));
-  if (!evidence.length && (originProject || event)) {
+  if (event && !evidence.some(row => event.focus(row.content))) {
+    // Re-rank once with the original projector, before consuming the LLM boundary.
+    return answerPlayerDescriptiveQuestion(userId, question, questionNorm, candidate, remaining,
+      deps, extras, numericQuestion, verifiedTransfer, rosterAnswer, rosterNumber, true);
+  }
+  if (!evidence.length && originProject) {
     return settleThroughDurableBoundary({ source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
       { userId, question, questionNorm, remaining, deps });
   }
