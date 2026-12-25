@@ -475,7 +475,89 @@ async function run(): Promise<void> {
       callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }) });
     assert.doesNotMatch((await answerQuestion("u1", question, deps)).answer, /20\d\d년/, question);
   }
+  {
+    let seen = "";
+    let contrast = "하지만 4타수 무안타에 그쳤다.";
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => {
+      const row = { ...MOON_EVIDENCE, sectionPath: "문보경/선수 경력/2022년",
+        content: `LG와의 개막전에서 리드오프의 꿈을 이뤘다.[8] ${contrast}` };
+      const content = project!(row);
+      return [{ ...row, content }];
+    }, callRagLlm: async (_, rows) => {
+      seen = rows.map(r => r.content).join(" ");
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    } });
+    for (const word of ["하지만", "그러나", "그렇지만", "다만"]) {
+      contrast = `${word} 4타수 무안타에 그쳤다.`;
+      seen = "";
+      await answerQuestion("u1", "문보경 2022년 개막전 활약", deps);
+      assert.match(seen, /개막전.*무안타/u);
+      assert.doesNotMatch(seen, /\p{N}/u);
+    }
+    for (const when of ["4월 3일", "이튿날", "다음 경기", "이후 열린 5일 경기", "2023년", "4/3"]) {
+      contrast = `하지만 ${when}에는 홈런을 기록했다.`;
+      seen = "";
+      await answerQuestion("u1", "문보경 개막전 활약", deps);
+      assert.match(seen, /리드오프/u);
+      assert.doesNotMatch(seen, /홈런/u);
+    }
+  }
+  {
+    let seen = "";
+    const priority: boolean[] = [];
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => [
+      ["선수 경력/2026년", "삼성과의 개막전에 선발 출전해 2타수 1안타 1볼넷 1타점 1득점을 기록했다. 다음 경기에서 홈런을 쳤다."],
+      ["선수 경력", "개막전 유격수 자리는 다른 선수가 차지했다."],
+      ["선수 경력", "2군 개막전에서 데뷔 첫 도루와 첫 득점을 기록했다."],
+      ["선수 경력/2026년", "개막전 선발 유격수는 다른선수에게 돌아갔다."],
+      ["선수 경력/2026년/기록", "개막전에 출전해 비공식 기록을 세웠다는 말이 있다."],
+    ].map(([path, content]) => {
+      const row = { ...MOON_EVIDENCE, sectionPath: `문보경/${path}`, content };
+      const projected = project!(row);
+      priority.push(project?.prioritizes?.(projected) ?? false);
+      return { ...row, content: projected };
+    }), callRagLlm: async (_, rows) => {
+      seen = rows.map(r => r.content).join(" ");
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    } });
+    await answerQuestion("u1", "문보경 개막전 활약", deps);
+    assert.match(seen, /개막전.*안타.*타점/);
+    assert.doesNotMatch(seen, /다른선수에게/);
+    assert.deepEqual(priority, [true, false, false, false, false]);
+    assert.match(seen, /퓨처스 개막전.*첫 도루/);
+    assert.doesNotMatch(seen, /비공식|다음 경기|\p{N}/u);
+    seen = "";
+    await answerQuestion("u1", "문보경 1군 개막전 활약", deps);
+    assert.match(seen, /안타.*타점/);
+    assert.doesNotMatch(seen, /퓨처스|첫 도루/u);
+    seen = "";
+    await answerQuestion("u1", "문보경 2군 개막전 활약", deps);
+    assert.match(seen, /퓨처스 개막전.*첫 도루/);
+    assert.doesNotMatch(seen, /안타|타점|\p{N}/u);
+    seen = "";
+    await answerQuestion("u1", "문보경 2025년 개막전 활약", deps);
+    assert.equal(seen, "");
+  }
+  {
+    let calls = 0;
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE,
+      content: "날씨에 따라 활약이 달라진다는 징크스가 있다. 트레이드는 별개다." }],
+      callRagLlm: async () => { calls++; throw new Error("unrelated jinx"); },
+      callLlm: async () => { calls++; throw new Error("unexpected generic"); },
+    });
+    const result = await answerQuestion("u1", "문보경 트레이드 징크스가 뭐야", deps);
+    assert.deepEqual([calls, result.source], [0, "unsure"]);
+  }
   for (const [question, content, clue, reply, expected] of [
+    ["문보경 트레이드 징크스가 뭐야", "부진한 시즌을 보내면 시즌이 끝나고 트레이드되는 징크스가 있다.", /트레이드되는/, "부진한 시즌 후 트레이드되는 징크스가 있다는 이야기입니다.", "rag"],
+    ["문보경 징크스 있어?", "날씨 징크스가 있다. 올스타전에서 레인맨 비옷을 입고 입장했다.", /날씨/, "날씨 징크스가 있고 올스타전에서 레인맨 비옷을 입고 입장했습니다.", "rag"],
+    ["문보경 개막전", "울산 웨일즈와의 개막전에서 대주자로 출전했다.", /퓨처스 개막전/, "개막전에서 대주자로 출전했습니다.", "unsure"],
+    ["문보경 개막전", "상무와의 개막전에서 대주자로 출전했다.", /퓨처스 개막전/, "퓨처스 개막전에서 대주자로 출전했습니다.", "rag"],
+    ["문보경 개막전", "개막전 엔트리에 들지 못해 퓨쳐스리그에서 시즌을 시작했다.", /퓨처스리그/, "개막전 엔트리에 들지 못해 퓨처스리그에서 시작했습니다.", "rag"],
+    ["문보경 개막전", "퓨처스리그 개막전에서 선발로 나서 무안타를 기록했다.", /퓨처스리그/, "퓨처스리그 개막전에서 무안타를 기록했습니다.", "rag"],
+    ["문보경 개막전", "경찰 야구단과의 개막전에서 선발로 나서 무안타를 기록했다.", /퓨처스 개막전/, "개막전에서 무안타를 기록했습니다.", "unsure"],
+    ["문보경 개막전", "개막전에 선발로 출전하여 안타를 기록했다.", /안타/, "개막전 안타를 기록했고 수치는 공개되지 않았습니다.", "unsure"],
+    ["문보경 징크스", "한화전 무승 징크스가 여러 시즌 연속 이어졌다. 2025 올스타전에서도 부진하며 그 징크스를 이어갔다.", /한화전/, "올스타전에서 부진하는 징크스가 있습니다.", "unsure"],
     ["문보경 징크스", "올스타전 이후 한화전 징크스가 있다는 이야기가 팬들 사이에 돌았다.", /한화전/, "올스타전 징크스가 있었습니다.", "unsure"],
     ["문보경 2년차 징크스 있었어?", "시즌 후반에 소포모어 징크스에 다소 늦게 걸리며 부진했다.", /소포모어/, "소포모어 징크스에 다소 늦게 걸렸습니다.", "rag"],
     ["문보경 징크스", "팬들 사이에 날씨 징크스가 있다는 이야기가 오래전부터 돌았다.", /날씨/, "날씨 징크스가 있지만 수치는 비공개입니다.", "unsure"],
