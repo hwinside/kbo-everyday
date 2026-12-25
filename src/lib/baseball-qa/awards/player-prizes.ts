@@ -25,7 +25,12 @@ export function playerPrizeYears(question: string, players: PlayerRef[]) {
   }
   const detail = /연봉|몸값|계약금/u.test(rest) ? "연봉·계약 금액"
     : /포지션|수비위치|어느부문|무슨부문|어떤부문/u.test(rest) ? "포지션·수상 부문"
-    : /몇승|몇패|몇경기|몇타|몇개|몇점|승수|승률|몇세이브|몇이닝|탈삼진|안타|도루|ops|era|whip|성적|타율|홈런|타점|평균자책|방어율/u.test(rest) ? "성적" : null;
+    : /몇승|몇패|몇경기|몇타|몇점|승수|승률|몇세이브|몇이닝|탈삼진|안타|도루|ops|era|whip|성적|타율|홈런|타점|평균자책|방어율/u.test(rest) ? "성적" : null;
+  // A title before a player's name need not scope the stats to the award season.
+  if (detail === "성적" && /올해|요즘|현재|지금|이번시즌|이번해|올시즌|최근/u.test(q)) {
+    const atAward = /(?<!어)때|당시|받은해|받은시즌|받고|수상한해|수상한시즌|수상시즌|수상연도|탔던해|탄해/u.test(rest);
+    if (!atAward) return null;
+  }
   if (detail) return { ...hold, answer: `수상 연도 자료만으로는 질문하신 ${detail} 정보를 확인할 수 없습니다.` };
   // A game MVP, a monthly award or a prediction is not a regular-season MVP.
   if (/월간|퓨처스|플레이오프|경기|올림픽|아시안게임|시범|월드|일간|주간|데일리|준플|올스타|포스트|코시|한국시리즈|야구대회|올해의|투표|예측|전망|될까|받을|받나|가능|후보|도전|탈까/u.test(rest)) return hold;
