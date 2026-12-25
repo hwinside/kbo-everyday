@@ -5261,6 +5261,7 @@ async function answerPlayerDescriptiveQuestion(
   const originProject = nicknameOriginProjector(question);
   const event = originProject || skipEvent ? null : playerEventScope(question, candidate.name);
   const project = originProject ?? event?.project ?? projectPlayerDescriptiveRow;
+  const modelQuestion = event?.modelQuestion ?? question;
   const failCloseError = async (): Promise<QaResult> => {
     await deps.log({ userId, question, questionNorm, matchPath: "error", answer: null, inputTokens: null, outputTokens: null });
     return { status: 200, answer: SYSTEM_ERROR_ANSWER, source: "error", remaining };
@@ -5282,7 +5283,7 @@ async function answerPlayerDescriptiveQuestion(
     //   자르기 **전**에 적용돼야 rank 7 이하의 clean 소개 근거가 도달한다(삼순 P1-a).
     //   여기서 반환값에 후처리로 걸면 이미 잘린 6건만 보게 되어 계약이 깨진다.
     //   등급 단일화·명분없는 근거 탈락·상위 N 은 projection 경로 안에 그대로 들어있다.
-    const searched = await deps.searchRag!(candidate, question, project);
+    const searched = await deps.searchRag!(candidate, modelQuestion, project);
     // 🔴 그리고 경계에서 **한 번 더** 걱맞다. seam 안 projection 은 rank 7 도달을 위한 것이고,
     //   이 재적용은 **정제되지 않은 근거가 LLM 에 닿지 않는다**는 불변을 지키기 위한 것이다.
     //   `searchRag` 구현체가 projector 를 무시해도(다른 배선·미래 구현) 지시문·수치 chunk 가
@@ -5369,7 +5370,7 @@ async function answerPlayerDescriptiveQuestion(
     try {
       const move = selectTransferFallback(numericQuestion || numericTokenCount(question) !== 0, verifiedTransfer);
       if (move?.transferTarget) extras = { ...extras, transferTarget: move.transferTarget };
-      llm = await deps.callRagLlm!(question, evidence, extras);
+      llm = await deps.callRagLlm!(modelQuestion, evidence, extras);
     } catch {
       // 공급자 호출 실패도 우리 쪽 고장이다 — 근거는 이미 찾았다.
       return failCloseError();

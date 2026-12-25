@@ -219,6 +219,7 @@ async function run(): Promise<void> {
   for (const question of [
     "신인왕 문동주 올해 성적 어때", "MVP 김도영 올해 홈런 몇 개야",
     "MVP 김도영 홈런 몇 개야",
+    "신인왕 문동주 구속", "신인왕 정철원 홀드 몇 개야", "MVP 구자욱 어떤 선수야",
     "MVP 김도영 2024년 홈런 몇 개야",
     "골든글러브 박민우 타율 얼마야",
     "신인왕 강백호 2018년 타율 알려줘",
@@ -239,6 +240,8 @@ async function run(): Promise<void> {
     ["이승엽 NPB MVP 받았어?", /해외/],
     ["양현종 MVP 받은 해에 몇 승 했어", /성적/],
     ["김도영 MVP 시즌 타율", /성적/],
+    ["소형준 신인왕 받던 해 몇 승 했어", /성적/],
+    ["박병호 홈런 몇 개 치고 MVP 받았어", /성적/],
     ["문동주 신인왕 시즌 평균자책점", /성적/],
     ["김도영 홈런 몇 개로 MVP 됐어", /성적/],
     ["김도영 MVP 타율 몇으로 받았어", /성적/],
@@ -261,6 +264,8 @@ async function run(): Promise<void> {
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
   }
   for (const [question, fact] of [
+    ["구자욱 2026년 골든글러브", /2026년\(시상 당시 SSG\)/],
+    ["최형우 2025년 골든글러브", /2025년\(시상 당시 삼성\)/],
     ["김현수 한국시리즈 MVP 언제야", /2025년.*당시 LG/],
     ["오지환 한국시리즈 엠브이피 받은 적 있어?", /2023년.*당시 LG/],
     ["이승엽 MVP 받은 해", /1997년.*삼성.*1999년.*삼성.*2001년.*삼성.*2002년.*삼성.*2003년.*삼성/],
@@ -550,6 +555,7 @@ async function run(): Promise<void> {
   }
   for (const [question, content, clue, reply, expected] of [
     ["문보경 트레이드 징크스가 뭐야", "부진한 시즌을 보내면 시즌이 끝나고 트레이드되는 징크스가 있다.", /트레이드되는/, "부진한 시즌 후 트레이드되는 징크스가 있다는 이야기입니다.", "rag"],
+    ["문보경 트레이드 징크스 있어?", "부진한 시즌을 보내면 시즌이 끝나고 트레이드되는 징크스가 있다.", /트레이드되는/, "부진한 시즌 후 트레이드되는 징크스가 있다는 이야기입니다.", "rag"],
     ["문보경 징크스 있어?", "날씨 징크스가 있다. 올스타전에서 레인맨 비옷을 입고 입장했다.", /날씨/, "날씨 징크스가 있고 올스타전에서 레인맨 비옷을 입고 입장했습니다.", "rag"],
     ["문보경 개막전", "울산 웨일즈와의 개막전에서 대주자로 출전했다.", /퓨처스 개막전/, "개막전에서 대주자로 출전했습니다.", "unsure"],
     ["문보경 개막전", "상무와의 개막전에서 대주자로 출전했다.", /퓨처스 개막전/, "퓨처스 개막전에서 대주자로 출전했습니다.", "rag"],
@@ -566,14 +572,16 @@ async function run(): Promise<void> {
     ["문보경 짝수 해 징크스가 뭐야?", "2024년과 2026년 부진으로 짝수 해 징크스라는 말이 나왔다.", /짝수 해/, "짝수 해에 부진했다는 팬들의 표현입니다.", "rag"],
     ["문보경 짝수 해 징크스가 뭐야?", "2024년과 2026년 부진으로 짝수 해 징크스라는 말이 나왔다.", /짝수 해/, "2024년에 부진했습니다.", "unsure"],
   ] as const) {
+    let asked = "";
     let seen = "";
     const { deps } = makeDeps({ searchRag: async (_, __, project) => {
       const row = { ...MOON_EVIDENCE, content };
       return [{ ...row, content: project!(row) }];
-    }, callRagLlm: async (_, rows) => { seen = rows.map(row => row.content).join(" ");
+    }, callRagLlm: async (prompt, rows) => { asked = prompt; seen = rows.map(row => row.content).join(" ");
       return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: reply }), inputTokens: 1, outputTokens: 1 }; },
     });
     const result = await answerQuestion("u1", question, deps);
+    assert.equal(asked, question === "문보경 트레이드 징크스가 뭐야" ? "문보경 트레이드 징크스 있어?" : question);
     assert.match(seen, clue, content);
     assert.doesNotMatch(seen, /[0-9]/);
     assert.equal(result.source, expected, question);

@@ -125,5 +125,8 @@ export function playerEventScope(question: string, playerName: string) {
     }
     return AWARD.test(answer) || answer.includes("수상");
   }
-  return { project, unsafeAnswer, focus, requiresDirect: opening || tradeJinx };
+  // Ask the same evidence question for equivalent phrasing, not for transfer details.
+  const modelQuestion = tradeJinx && /^징크스(?:가|는)?(?:뭐야|뭐예요|뭔가요|무엇인가요)[?!.]*$/u.test(compact(question).slice(before.length))
+    ? `${playerName} 트레이드 징크스 있어?` : question;
+  return { project, unsafeAnswer, focus, requiresDirect: opening || tradeJinx, modelQuestion };
 }
