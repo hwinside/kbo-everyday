@@ -45,8 +45,8 @@ const MUTATIONS = [
   {
     id: "N5 player rag extras 미전달",
     file: PIPELINE,
-    anchor: "llm = await deps.callRagLlm!(question, evidence, extras);",
-    replacement: "llm = await deps.callRagLlm!(question, evidence);",
+    anchor: "llm = await deps.callRagLlm!(modelQuestion, evidence, extras);",
+    replacement: "llm = await deps.callRagLlm!(modelQuestion, evidence);",
     why: "선수 서술 답변이 직전 턴·현재 소속 없이 스냅샷만으로 생성된다",
   },
   {
