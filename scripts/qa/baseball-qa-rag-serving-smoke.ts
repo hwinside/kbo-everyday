@@ -214,6 +214,21 @@ async function run(): Promise<void> {
     if (!years.length) assert.match(result.answer, /수상 기록이 없/);
     else assert.deepEqual(result.answer.match(/\d{4}년/g), years.map(y => `${y}년`));
   }
+  for (const [question, reason] of [
+    ["이정후 메이저리그 신인왕 받았어?", /해외/],
+    ["이정후 MLB MVP 받은 해", /해외/],
+    ["이승엽 NPB MVP 받았어?", /해외/],
+    ["양현종 MVP 받은 해에 몇 승 했어", /성적/],
+    ["이정후 MVP 받고 연봉 얼마 됐어", /연봉/],
+    ["오지환 골든글러브 어느 포지션으로 받았어", /포지션/],
+    ["문동주 2022년과 2023년 신인왕이야?", /확인/],
+    ["문동주 2029년 신인왕이야?", /확인/],
+  ] as const) {
+    const result = await answerQuestion("u1", question, makeDeps().deps);
+    assert.equal(result.source, "history_hold", question);
+    assert.match(result.answer, reason, question);
+    assert.doesNotMatch(result.answer, /\d{4}년/, question);
+  }
   for (const question of ["문보경 월간 MVP 언제야", "문보경 신인왕 후보였어?", "문보경 한국시리즈 MVP와 골든글러브 수상 연도"]) {
     const { deps } = makeDeps();
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
@@ -223,6 +238,10 @@ async function run(): Promise<void> {
     ["오지환 한국시리즈 엠브이피 받은 적 있어?", /2023년.*당시 LG/],
     ["이승엽 MVP 받은 해", /1997년.*삼성.*1999년.*삼성.*2001년.*삼성.*2002년.*삼성.*2003년.*삼성/],
     ["문동주 신인왕이었어?", /2023년.*당시 한화/],
+    ["문동주 2022년에 신인왕 받았지?", /2022년.*아니.*2023년.*한화/],
+    ["문동주 2023년 KBO 신인왕 맞아?", /2023년.*한화/],
+    ["박병호 2013년 MVP였어?", /2013년.*넥센/],
+    ["오지환 2024년 한국시리즈 MVP 맞지?", /2024년.*아니.*2023년.*LG/],
     ["박병호 MVP", /2012년.*넥센.*2013년.*넥센/],
     ["김광현 MVP 받은 적 있어?", /2008년.*당시 SK/],
     ["양현종 한국시리즈 MVP였나", /2017년.*당시 KIA/],
