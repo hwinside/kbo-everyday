@@ -477,6 +477,33 @@ async function run(): Promise<void> {
   }
   {
     let seen = "";
+    let contrast = "하지만 4타수 무안타에 그쳤다.";
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => {
+      const row = { ...MOON_EVIDENCE, sectionPath: "문보경/선수 경력/2022년",
+        content: `LG와의 개막전에서 리드오프의 꿈을 이뤘다.[8] ${contrast}` };
+      const content = project!(row);
+      return [{ ...row, content }];
+    }, callRagLlm: async (_, rows) => {
+      seen = rows.map(r => r.content).join(" ");
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    } });
+    for (const word of ["하지만", "그러나", "그렇지만", "다만"]) {
+      contrast = `${word} 4타수 무안타에 그쳤다.`;
+      seen = "";
+      await answerQuestion("u1", "문보경 2022년 개막전 활약", deps);
+      assert.match(seen, /개막전.*무안타/u);
+      assert.doesNotMatch(seen, /\p{N}/u);
+    }
+    for (const when of ["4월 3일", "이튿날", "다음 경기", "이후 열린 5일 경기", "2023년", "4/3"]) {
+      contrast = `하지만 ${when}에는 홈런을 기록했다.`;
+      seen = "";
+      await answerQuestion("u1", "문보경 개막전 활약", deps);
+      assert.match(seen, /리드오프/u);
+      assert.doesNotMatch(seen, /홈런/u);
+    }
+  }
+  {
+    let seen = "";
     const priority: boolean[] = [];
     const { deps } = makeDeps({ searchRag: async (_, __, project) => [
       ["선수 경력/2026년", "삼성과의 개막전에 선발 출전해 2타수 1안타 1볼넷 1타점 1득점을 기록했다. 다음 경기에서 홈런을 쳤다."],
@@ -526,6 +553,7 @@ async function run(): Promise<void> {
     ["문보경 징크스 있어?", "날씨 징크스가 있다. 올스타전에서 레인맨 비옷을 입고 입장했다.", /날씨/, "날씨 징크스가 있고 올스타전에서 레인맨 비옷을 입고 입장했습니다.", "rag"],
     ["문보경 개막전", "울산 웨일즈와의 개막전에서 대주자로 출전했다.", /퓨처스 개막전/, "개막전에서 대주자로 출전했습니다.", "unsure"],
     ["문보경 개막전", "상무와의 개막전에서 대주자로 출전했다.", /퓨처스 개막전/, "퓨처스 개막전에서 대주자로 출전했습니다.", "rag"],
+    ["문보경 개막전", "개막전 엔트리에 들지 못해 퓨쳐스리그에서 시즌을 시작했다.", /퓨처스리그/, "개막전 엔트리에 들지 못해 퓨처스리그에서 시작했습니다.", "rag"],
     ["문보경 개막전", "퓨처스리그 개막전에서 선발로 나서 무안타를 기록했다.", /퓨처스리그/, "퓨처스리그 개막전에서 무안타를 기록했습니다.", "rag"],
     ["문보경 개막전", "경찰 야구단과의 개막전에서 선발로 나서 무안타를 기록했다.", /퓨처스 개막전/, "개막전에서 무안타를 기록했습니다.", "unsure"],
     ["문보경 개막전", "개막전에 선발로 출전하여 안타를 기록했다.", /안타/, "개막전 안타를 기록했고 수치는 공개되지 않았습니다.", "unsure"],

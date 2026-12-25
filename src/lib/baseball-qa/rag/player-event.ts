@@ -8,6 +8,18 @@ const YEAR = /(?<![\p{N}.,+\-])(?:19|20)\d{2}(?=\s*(?:년(?![차간생대])|시�
 const MASK = "〔수치 비공개〕";
 const uncertain = /[@#]|이듬해|(?:다음|지난|전|이전|그다음)\s*(?:해|시즌|년도)|작년|올해|내년|예상|예측|전망|유력|가능성|소문|가정|거론|불발|실패|무산|아니|못했|놓쳤|노렸|내줬|취소|박탈|아쉽|도전|유보/u;
 
+// Keep the result with its opening-day setup through filtering and ranking.
+// Only the immediately following sentence can qualify, never a later game.
+function openingContext(content: string): string {
+  const boundary = /다\.(?:\[\d{1,3}\])*\s+(?=(?:하지만|그러나|그렇지만|다만)[,\s])/gu;
+  const later = /\d\s*(?:년|월|일|시즌|차전|[./-]\s*\d)|다음\s*(?:날|경기|등판)|이튿날|이틀\s*뒤|그다음|이후\s*경기|개막전|올스타전|한국시리즈|플레이오프|와일드카드/u;
+  return content.replace(boundary, (separator, offset: number) => {
+    const lead = content.slice(0, offset).split(/(?<=[.!?。])\s+|\n+/u).at(-1);
+    const [next] = content.slice(offset + separator.length).split(/(?<=[.!?。])\s+|\n+/u, 1);
+    return lead?.includes("개막전") && !later.test(next) ? "다, " : separator;
+  });
+}
+
 function mask(text: string): string {
   return text.replace(/(?:\p{N}+(?:[.,:]\p{N}+)*|\.\p{N}+)(?:차전|회\s*[초말]|점|번|개|타수|안타|이닝|승|패|할|푼|리|년차|년도?|시즌|%)?/gu, MASK);
 }
@@ -36,7 +48,7 @@ export function playerEventScope(question: string, playerName: string) {
     return game ? text.match(GAME)?.includes(game) === true : text.includes(topic);
   };
   const opening = game === "개막전" && !jinx;
-  const minors = /[23이삼]\s*군|퓨처스|육성군/u;
+  const minors = /[23이삼]\s*군|퓨[처쳐]스|육성군/u;
   const minorOpponent = /웨일즈|상무(?:야구단|피닉스)?(?=전|와|를|상대|개막전)|경찰(?:야구단|청)?(?=전|과|을|상대|개막전)/u;
   const minorAsk = minors.test(question) || minorOpponent.test(compact(question));
   const firstOnly = /(?:^|[^\d])1\s*군/u.test(question);
@@ -49,7 +61,7 @@ export function playerEventScope(question: string, playerName: string) {
       const minor = minors.test(raw) || minorOpponent.test(compact(raw));
       if ((minorAsk && !minor) || (firstOnly && minor)) return "";
       if (minor && !minors.test(raw)) raw = raw.replace(/개막전/gu, "퓨처스 개막전");
-      raw = raw.replace(/2\s*군/gu, "퓨처스");
+      raw = raw.replace(/2\s*군|퓨쳐스/gu, "퓨처스");
     }
     // Both halves of a contrast matter, even when only the lead names the event.
     if (jinx && (game || qualifier.endsWith("전")) && raw.includes("징크스") && !focus(raw)) return "";
@@ -72,6 +84,7 @@ export function playerEventScope(question: string, playerName: string) {
   const project = Object.assign((row: RagEvidence) => {
     // Season chapters are normally record-only. Admit only direct opening-day
     // prose from the chapter itself, never nested tables or other games.
+    if (opening) row = { ...row, content: openingContext(row.content) };
     if (opening && minors.test(row.sectionPath)) {
       if (firstOnly) return "";
       row = { ...row, content: row.content.replace(/(?<!퓨처스 )개막전/gu, "퓨처스 개막전") };
