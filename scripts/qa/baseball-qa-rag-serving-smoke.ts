@@ -340,6 +340,112 @@ async function run(): Promise<void> {
     assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
     assert.equal(result.source, "unsure");
   }
+  // A wh-question alone is not evidence that its object is a nickname.
+  for (const [name, topic] of [["원태인", "주무기가"], ["박승규", "롤모델이"], ["손주영", "제일 좋은 공이"],
+    ["배찬승", "좋아하는 가수가"], ["김택연", "구종이"], ["나성범", "약한 공이"]]) {
+    const question = `${name} ${topic} 뭐야`;
+    let seen = "";
+    const { deps } = makeDeps({ loadPlayers: async () => [{ ...MOON, name }],
+      searchRag: async () => [{ ...MOON_EVIDENCE, content: `${topic} 화제에 올랐다. 동료들은 그 이야기를 인터뷰에서 자세히 소개했다.` }],
+      callRagLlm: async (_, rows) => { seen = rows[0].content;
+        return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }; },
+    });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, /인터뷰/, question);
+  }
+  {
+    let calls = 0;
+    const { deps } = makeDeps({ searchRag: async () => [MOON_EVIDENCE],
+      callRagLlm: async () => { calls++; throw Error("missing nickname"); } });
+    const result = await answerQuestion("u1", "문보경 왜 불곰이야", deps);
+    assert.deepEqual([calls, result.source], [0, "unsure"]);
+  }
+  for (const [question, content] of [
+    ["문보경 2년차 징크스 있었어?", "프로 데뷔 이후 주전으로 뛰면서 좋은 활약을 보여 주었다."],
+    ["문보경 개막전 징크스", "kt 상대로 약했다. kt와의 개막전에 등판했으나 7실점을 기록하면서 징크스를 이어갔다."],
+    ["문보경 올스타전 징크스", "올스타전에 출전했다. 한화전 징크스가 이어져 부진했다."],
+    ["문보경 홀수해 징크스", "짝수 해 징크스가 있어 좋은 성적을 내지 못했다."],
+    ["문보경 준플레이오프 활약", "플레이오프에 선발로 나와 결승 적시타를 기록했다."],
+  ]) {
+    const routes: boolean[] = [];
+    let calls = 0;
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => {
+      routes.push(project === projectPlayerDescriptiveRow);
+      return [{ ...MOON_EVIDENCE, content }];
+    }, callRagLlm: async () => {
+      calls++;
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    }, callLlm: async () => { throw Error("generic fallback"); } });
+    const result = await answerQuestion("u1", question, deps);
+    assert.deepEqual(routes, [false, true], question);
+    assert.ok(calls <= 1);
+    assert.equal(result.source, "unsure", question);
+  }
+  for (const [question, content, clue] of [
+    ["문보경 짝수 해 징크스", "짝수 시즌에만 부진하는 징크스가 있다는 평가를 받았다.", /짝수 시즌/],
+    ["문보경 한국시리즈 활약", "2026년 한국시리즈에서 활약하며 한국시리즈 MVP를 받았다.", /한국시리즈 MVP/],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async () => [
+      { ...MOON_EVIDENCE, content: question.includes("징크스") ? "짝수 해 징크스라는 팬들의 이야기가 이어지고 있다." : content },
+      { ...MOON_EVIDENCE, content }, { ...MOON_EVIDENCE, content: "가을 무대에서 타격과 수비 모두 좋은 모습을 보였다." },
+    ], callRagLlm: async (_, rows) => {
+      seen = rows.map(r => r.content).join(" ");
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    } });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, clue);
+    assert.match(seen, /가을 무대/);
+    assert.doesNotMatch(seen, /\p{N}/u);
+  }
+  // Numeric sentences on either side of a contrast must survive together.
+  for (const [question, content, clue] of [
+    ["문보경 홀수해 징크스", "2021년부터 홀수해 징크스가 있다. 홀수해에는 OPS .850으로 좋은 성적을 올렸다. 그러나 짝수해에는 2승에도 못 미쳤다. 2022년 이혼 의혹이 있었다.", /홀수해에는.*좋은 성적.*짝수해에는.*못 미쳤다/],
+    ["문보경 개막전 징크스", "2016년에도 개막전 징크스가 이어져 평균자책점 9.00을 기록했다. 그러나 2022년에 6이닝을 던지며 극복했다.", /개막전.*극복했다/],
+    ["문보경 준플레이오프 활약", "다른 경기에서는 2개의 실책을 했다. ".repeat(50) + "10월 준플레이오프 1차전에서 적시타를 쳤다.", /^[^。.!?]*준플레이오프.*적시타/],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => rankEvidenceByQuery([
+      ...Array.from({ length: 7 }, () => ({ ...MOON_EVIDENCE, content: "이전 경기에서는 실책과 병살이 나왔던 아쉬운 날이다.", embedding: [1, 0] })),
+      { ...MOON_EVIDENCE, content, embedding: [0.8, 0.2] },
+    ], [1, 0], undefined, project), callRagLlm: async (_, rows) => {
+      seen = rows[0].content;
+      return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 };
+    } });
+    await answerQuestion("u1", question, deps);
+    assert.match(seen, clue, question);
+    assert.doesNotMatch(seen, /\p{N}|이혼|의혹/u);
+  }
+  // Narrative evidence never authorizes a date, even for unambiguous prose.
+  for (const [question, content] of [
+    ["문보경 플레이오프 언제 출전했어?", "문보경은 2023년 플레이오프에 출전했다."],
+    ["문보경 신인왕 언제 받았어?", "문보경은 2022년 신인왕을 수상했다."],
+  ]) {
+    const { deps } = makeDeps({ searchRag: async () => [{ ...MOON_EVIDENCE, content }],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }) });
+    assert.doesNotMatch((await answerQuestion("u1", question, deps)).answer, /20\d\d년/, question);
+  }
+  for (const [question, content, clue, reply, expected] of [
+    ["문보경 징크스", "올스타전 이후 한화전 징크스가 있다는 이야기가 팬들 사이에 돌았다.", /한화전/, "올스타전 징크스가 있었습니다.", "unsure"],
+    ["문보경 2년차 징크스 있었어?", "시즌 후반에 소포모어 징크스에 다소 늦게 걸리며 부진했다.", /소포모어/, "소포모어 징크스에 다소 늦게 걸렸습니다.", "rag"],
+    ["문보경 징크스", "팬들 사이에 날씨 징크스가 있다는 이야기가 오래전부터 돌았다.", /날씨/, "날씨 징크스가 있지만 수치는 비공개입니다.", "unsure"],
+    ["문보경 2022년 플레이오프 활약 알려줘", "2022년 플레이오프 3차전 7회 말에 터뜨린 역전 2점 홈런", /역전.*홈런/, "플레이오프에서 역전 홈런을 쳤습니다.", "rag"],
+    ["문보경 2022년 플레이오프 활약 알려줘", "2022년 플레이오프에서 2점 홈런을 터뜨렸다.", /홈런/, "플레이오프에서 2점 홈런을 쳤습니다.", "unsure"],
+    ["문보경 짝수 해 징크스가 뭐야?", "2024년과 2026년 부진으로 짝수 해 징크스라는 말이 나왔다.", /짝수 해/, "짝수 해에 부진했다는 팬들의 표현입니다.", "rag"],
+    ["문보경 짝수 해 징크스가 뭐야?", "2024년과 2026년 부진으로 짝수 해 징크스라는 말이 나왔다.", /짝수 해/, "2024년에 부진했습니다.", "unsure"],
+  ] as const) {
+    let seen = "";
+    const { deps } = makeDeps({ searchRag: async (_, __, project) => {
+      const row = { ...MOON_EVIDENCE, content };
+      return [{ ...row, content: project!(row) }];
+    }, callRagLlm: async (_, rows) => { seen = rows.map(row => row.content).join(" ");
+      return { text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL, answer: reply }), inputTokens: 1, outputTokens: 1 }; },
+    });
+    const result = await answerQuestion("u1", question, deps);
+    assert.match(seen, clue, content);
+    assert.doesNotMatch(seen, /[0-9]/);
+    assert.equal(result.source, expected, question);
+  }
   // Full pipeline: late single-player search, not a larger phrase allowlist.
   for (const question of ["문보경", "문보경은?", "문보경 잘해?", "문보경 수비 어때?", "문보경 짝수 해 징크스가 뭐야?", "문보경 2022년 플레이오프 활약 알려줘", "문보경 1군 시절 이야기", "문보경 이번 시즌 어떤 모습이었어?", "문보경 단점이 뭐야?", "문보경 수비 스타일은 어때?"]) {
     let searches = 0;
@@ -354,7 +460,8 @@ async function run(): Promise<void> {
       callLlm: async () => { generic++; throw new Error("unexpected generic fallback"); },
     });
     const result = await answerQuestion("u1", question, deps);
-    assert.deepEqual([searches, generic, result.source, logs.length], [1, 0, "rag", 1], question);
+    const expectedSearches = /징크스|플레이오프/u.test(question) ? 2 : 1;
+    assert.deepEqual([searches, generic, result.source, logs.length], [expectedSearches, 0, "rag", 1], question);
   }
   for (const question of ["문보경 실책 수", "문보경 홈런 몇 개", "문보경 타율", "문보경과 구자욱 비교", "양현종", "문보경 햄스트링 다 나았어?", "문보경 재계약 할것같아?", "문보경 재계약 가능성 알려줘", "문보경 햄스트링 상태 알려줘"]) {
     let searches = 0;
