@@ -1261,7 +1261,7 @@ export function buildRagLlmRequest(
   const scopedSystemPrompt = checkReason ? `${systemPrompt}\n${reasonContract}` : interpretationSummary
     ? `${systemPrompt}\n${OFFICIAL_INTERPRETATION_APPLICATION_PROMPT}`
     : systemPrompt === RAG_SYSTEM_PROMPT && evidence.some(row => row.content.includes("〔수치 비공개〕"))
-      ? `${systemPrompt}\n〔수치 비공개〕는 복원하거나 인용하지 않는다. 기록 수치·배수·순위는 쓰지 않는다. 후보·예상은 수상 사실이 아니다. 질문한 경기의 직접 근거를 우선한다. 퓨처스는 반드시 퓨처스로 명시한다. 다른 선수의 출전과 당사자의 활약을 구분한다. 다른 경기에서 그 징크스가 이어졌다는 말로 징크스 이름을 바꾸지 않는다. 대조되는 시기별 성과를 구분하고 징크스라는 단어만으로 부진을 추정하지 않는다.` : systemPrompt;
+      ? `${systemPrompt}\n〔수치 비공개〕는 복원하거나 인용하지 않는다. 기록 수치·배수·순위는 쓰지 않는다. 후보·예상은 수상 사실이 아니다. 질문한 경기의 직접 근거를 우선한다. 개막전은 일군 근거를 우선하고 퓨처스 경기와 합치지 않는다. 퓨처스 경기를 말할 때는 해당 문장에 반드시 퓨처스라고 밝힌다. 가린 수치나 공개 여부는 언급하지 않는다. 다른 선수의 출전과 당사자의 활약을 구분한다. 다른 경기에서 그 징크스가 이어졌다는 말로 징크스 이름을 바꾸지 않는다. 대조되는 시기별 성과를 구분하고 징크스라는 단어만으로 부진을 추정하지 않는다.` : systemPrompt;
   sections.push(`질문: ${question}`);
   return {
     systemInstruction: { parts: [{ text: recordbook ? `${RECORDBOOK_PROMPT}\n${extras.allowRecordbookGeneral ? RECORDBOOK_GENERAL_PROMPT : "non_record/GENERAL은 이 요청에서 허용하지 않는다."}` : extras.definition ? `${systemPrompt}\n${STAT_DEFINITION_PROMPT}`

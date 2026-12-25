@@ -37,11 +37,20 @@ export function playerEventScope(question: string, playerName: string) {
   };
   const opening = game === "개막전" && !jinx;
   const minors = /[23이삼]\s*군|퓨처스|육성군/u;
-  const minorAsk = minors.test(question);
+  const minorOpponent = /웨일즈|상무(?:야구단|피닉스)?(?=전|와|를|상대|개막전)|경찰(?:야구단|청)?(?=전|과|을|상대|개막전)/u;
+  const minorAsk = minors.test(question) || minorOpponent.test(compact(question));
+  const firstOnly = /(?:^|[^\d])1\s*군/u.test(question);
   const transform = (raw: string, chapterYear?: string) => {
     if (tradeJinx && !focus(raw)) return "";
-    if (opening && (!focus(raw) || minors.test(raw) !== minorAsk)) return "";
-    if (opening && minorAsk) raw = raw.replace(/2\s*군/gu, "퓨처스");
+    if (opening) {
+      if (!focus(raw)) return "";
+      const starter = raw.match(/개막전\s*선발\s*\S*(?:은|는)\s*(\S+?)에게/u);
+      if (starter && starter[1] !== playerName) return "";
+      const minor = minors.test(raw) || minorOpponent.test(compact(raw));
+      if ((minorAsk && !minor) || (firstOnly && minor)) return "";
+      if (minor && !minors.test(raw)) raw = raw.replace(/개막전/gu, "퓨처스 개막전");
+      raw = raw.replace(/2\s*군/gu, "퓨처스");
+    }
     // Both halves of a contrast matter, even when only the lead names the event.
     if (jinx && (game || qualifier.endsWith("전")) && raw.includes("징크스") && !focus(raw)) return "";
     const gamesInText = raw.match(GAME);
@@ -63,7 +72,10 @@ export function playerEventScope(question: string, playerName: string) {
   const project = Object.assign((row: RagEvidence) => {
     // Season chapters are normally record-only. Admit only direct opening-day
     // prose from the chapter itself, never nested tables or other games.
-    if (opening && !minorAsk && minors.test(row.sectionPath)) return "";
+    if (opening && minors.test(row.sectionPath)) {
+      if (firstOnly) return "";
+      row = { ...row, content: row.content.replace(/(?<!퓨처스 )개막전/gu, "퓨처스 개막전") };
+    }
     const chapter = opening && row.sectionPath.match(/\/선수 경력\/(\d{4})년$/u);
     if (!chapter) return projectPlayerDescriptiveRow(row, false, sentence);
     if (requested.length && requested[0] !== chapter[1]) return "";
@@ -80,18 +92,23 @@ export function playerEventScope(question: string, playerName: string) {
     }, { focus });
     return projectPlayerDescriptiveRow({ ...row, sectionPath: row.sectionPath.slice(0, chapter.index) + "/선수 경력" }, false, direct);
   }, { prioritizes: opening
-    ? (text: string) => focus(text) && /출전|등판|안타|타점|득점|홈런|도루|선발로|대주자|탈삼진|호투|실점/u.test(text)
+    ? (text: string) => focus(text) && (minorAsk || !minors.test(text)) && /출전|등판|안타|타점|득점|홈런|도루|선발로|대주자|탈삼진|호투|실점/u.test(text)
     : focus });
   function unsafeAnswer(answer: string, rows: RagEvidence[]) {
-    if (/수치(?:는|가|를|의|값은?)?비공개|비공개(?:된)?수치/u.test(compact(answer))) return true;
-    if (opening && minorAsk !== minors.test(answer)) return true;
+    if (/수치[^.!?。]{0,20}(?:비공개|공개되지|가려)|비공개(?:된)?수치/u.test(compact(answer))) return true;
+    if (opening) {
+      const hits = rows.flatMap(row => row.content.split(/(?<=[.!?。])\s+|\n/u)).filter(focus);
+      const labelled = minors.test(answer);
+      if (labelled && !hits.some(text => minors.test(text))) return true;
+      if (!labelled && (minorAsk || minorOpponent.test(compact(answer)) || hits.every(text => minors.test(text)))) return true;
+    }
     if (jinx) {
       // A nearby game is not itself the name of the jinx.
       const namedGames = (s: string) => [...compact(s).matchAll(GAME)]
-        .filter(m => /^징크스/u.test(m.input.slice(m.index + m[0].length)))
+        .filter(m => /^(?:에서(?:만)?(?:부진하|약하|지)는)?징크스/u.test(m.input.slice(m.index + m[0].length)))
         .map(m => m[0]);
       const supported = new Set(rows.flatMap(row => namedGames(row.content)));
-      if (compact(answer).match(GAME)?.some(g => !supported.has(g))) return true;
+      if (namedGames(answer).some(g => !supported.has(g))) return true;
     }
     return AWARD.test(answer) || answer.includes("수상");
   }
