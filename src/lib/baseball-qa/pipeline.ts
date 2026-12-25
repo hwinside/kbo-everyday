@@ -60,7 +60,7 @@ import {
   resolveSeriesPrizeIntent,
   resolveSeriesPrizeYear,
 } from "./awards/series-prize";
-import { playerPrizeYears } from "./awards/player-prizes";
+import { awardProfileFallback, playerPrizeYears, withoutPrizeTitle } from "./awards/player-prizes";
 import {
   allowsNumericAnswer,
   composeRagAnswer,
@@ -5240,7 +5240,7 @@ function rosterReply(question: string, player?: PlayerRef): string | null {
       ? `${player.name} 선수의 등번호는 ${player.backNo}번입니다.` : null;
   }
   const team = ask.replace(/(?:소속)?(?:아니야|이야|야|인가요|맞아|이니|니)$/u, "");
-  if (!isBareTeamName(team) && !/^(?:알아|아세요|알아요|뭐야|누구|누구야|어느팀|어디팀|소속|포지션)?$/u.test(ask)) return null;
+  if (!isBareTeamName(team) && !/^(?:알아|아세요|알아요|뭐야|누구|누구야|(?:어느|어디)팀(?:이야|인가요)?|소속|포지션)?$/u.test(ask)) return null;
   return `${player.name} 선수는 ${player.team} 소속${player.position ? ` ${player.position}` : ""}입니다.`;
 }
 
@@ -7674,7 +7674,8 @@ async function answerQuestionObserved(userId: string, rawQuestion: string, deps:
   };
   const profileCandidate = enabledPlayerCandidate ?? latePlayer;
   const profilePlayer = profileCandidate && players.find(p => p.kboId === profileCandidate.entityId);
-  const rosterAnswer = profilePlayer && rosterReply(question, profilePlayer);
+  const rosterAnswer = profilePlayer && (awardProfileFallback(question, profilePlayer)
+    ?? rosterReply(withoutPrizeTitle(question), profilePlayer));
   const sendRoster = (answer: string) => settleThroughDurableBoundary(
     { source: "kbo_structured", answer }, answer, { userId, question, questionNorm, remaining, deps },
   );

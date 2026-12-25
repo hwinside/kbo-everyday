@@ -215,10 +215,52 @@ async function run(): Promise<void> {
     if (!years.length) assert.match(result.answer, /수상 기록이 없/);
     else assert.deepEqual(result.answer.match(/\d{4}년/g), years.map(y => `${y}년`));
   }
+  for (const [name, kboId, question, year] of [
+    ["박찬호", "64646", "골든글러브 박찬호 어떤 선수야", "2024년"],
+    ["최형우", "72443", "골든글러브 받은 최형우 어떤 선수야", "2025년"],
+  ]) {
+    let searches = 0;
+    const { deps, logs } = makeDeps({ loadPlayers: async () => [{ name, kboId }],
+      callRagLlm: async () => { throw Error("no documents"); },
+      searchRag: async () => { searches++; return []; },
+      callLlm: async () => { throw Error("unverified profile"); } });
+    const result = await answerQuestion("u1", question, deps);
+    assert.deepEqual([searches, result.source, logs.length], [1, "kbo_structured", 1], question);
+    assert.ok(result.answer.includes(year) && result.answer.includes("시상 당시"));
+    assert.equal(logs[0].answer, result.answer);
+  }
+  {
+    const loadPlayers = async () => [{ name: "김도영", kboId: "52605", team: "KIA" }];
+    const { deps } = makeDeps({ loadPlayers,
+      searchRag: async () => [{ ...MOON_EVIDENCE, pageTitle: "김도영", canonicalUrl: "https://namu.wiki/w/김도영",
+        content: "김도영은 빠른 발과 강한 어깨가 장점인 내야수이다." }],
+      callRagLlm: async () => ({ text: JSON.stringify({ status: RAG_GROUNDED_SENTINEL,
+        answer: "김도영은 빠른 발과 강한 어깨가 장점인 내야수입니다." }), inputTokens: 1, outputTokens: 1 }),
+    });
+    assert.match((await answerQuestion("u1", "MVP 김도영 소개해줘", deps)).answer, /빠른 발/);
+    const empty = makeDeps({ ...deps, searchRag: async () => [] });
+    assert.match((await answerQuestion("u1", "MVP 김도영 어느 팀이야", empty.deps)).answer, /KIA 소속/);
+  }
   // An award can describe the player, not the period of the requested stats.
   for (const question of [
     "신인왕 문동주 올해 성적 어때", "MVP 김도영 올해 홈런 몇 개야",
+    "신인왕 정철원 언제 트레이드됐어",
+    "MVP 김도영 수술 받았어?",
+    "신인왕 강백호 언제 계약했어",
+    "골글 박찬호 이적 언제 됐어",
+    "신인왕 문동주 언제 지명됐어",
+    "MVP 김도영 부상 언제였어",
+    "골글 오지환 몇 년생이야",
+    "신인왕 강백호 나이",
+    "MVP 김도영 몇 년차야",
+    "MVP 구자욱 등장곡",
+    "신인왕 김택연 구종",
+    "MVP 김도영 등번호",
+    "골글 박민우 응원가 있어?",
+    "신인왕 강백호 결혼 언제 했어",
     "MVP 김도영 홈런 몇 개야",
+    "MVP 김도영 언제 데뷔했어", "신인왕 받았던 문동주 키", "MVP 김도영 별명 몇 개야",
+    "MVP 김도영 소개해줘", "MVP 김도영 별명이 뭐야", "MVP 김도영 어느 팀이야", "신인왕 문동주 키 몇이야", "신인왕 출신 강백호 나이 몇 살이야",
     "신인왕 문동주 구속", "신인왕 정철원 홀드 몇 개야", "MVP 구자욱 어떤 선수야",
     "MVP 김도영 2024년 홈런 몇 개야",
     "골든글러브 박민우 타율 얼마야",
@@ -241,7 +283,14 @@ async function run(): Promise<void> {
     ["양현종 MVP 받은 해에 몇 승 했어", /성적/],
     ["김도영 MVP 시즌 타율", /성적/],
     ["소형준 신인왕 받던 해 몇 승 했어", /성적/],
+    ["박병호 50홈런 넘겨서 MVP 탔나", /성적/],
+    ["문동주 몇 승 거두고 신인왕 됐어", /성적/],
+    ["김도영 몇 타점 올리고 MVP 받았어", /성적/],
+    ["이승엽 몇 홈런 때리고 MVP 됐어", /성적/],
+    ["김도영 40도루 해서 MVP 받은 거야?", /성적/],
     ["박병호 홈런 몇 개 치고 MVP 받았어", /성적/],
+    ["김도영 40도루 하고 MVP 받은 거야?", /성적/],
+    ["안현민 홈런 20개 넘게 쳐서 신인왕 탔어?", /성적/],
     ["문동주 신인왕 시즌 평균자책점", /성적/],
     ["김도영 홈런 몇 개로 MVP 됐어", /성적/],
     ["김도영 MVP 타율 몇으로 받았어", /성적/],
@@ -263,10 +312,55 @@ async function run(): Promise<void> {
     const { deps } = makeDeps();
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
   }
+  // Title-first queries: colloquial award history, counts and confirmed absences.
+  for (const [question, fact] of [
+    ["신인왕 강백호 언제였더라", /2018년/],
+    ["MVP 린드블럼 언제 했어", /2019년/],
+    ["신인왕 정우영 수상 시즌", /2019년/],
+    ["골든글러브 김하성 횟수", /2018년/],
+    ["골글 홍창기 횟수 알려줘", /2021년/],
+    ["골든글러브 손아섭 전부 보여줘", /2011년/],
+    ["MVP 이대호 이력 정리해줘", /2010년/],
+    ["신인왕 이의리 받은 거 맞지", /2021년/],
+    ["골글 박해민 받은 거 맞아?", /수상 기록이 없/],
+    ["골글 문보경 아직 없지?", /수상 기록이 없/],
+    ["골든글러브 최형우 전부 알려줘", /2011년.*2025년/],
+    ["신인왕 김택연 수상 연도가 언제야", /2024년/],
+    ["골글 오지환 통산 횟수 좀", /2022년.*2023년/],
+    ["MVP 페디 언제 탔더라", /2023년/],
+    ["골글 강민호 내역 모두 보여줘", /2008년/],
+    ["신인왕 양의지 언제 됐더라", /2010년/],
+    ["골글 최정 연도별로 정리해줘", /2011년/],
+    ["MVP 김도영 수상 경험 있나요", /2024년/],
+  ] as const) {
+    const { deps } = makeDeps({ loadPlayers: async () => [MOON, { name: "박해민", kboId: "62415" }] });
+    const result = await answerQuestion("u1", question, deps);
+    assert.equal(result.source, "kbo_structured", question);
+    assert.match(result.answer, fact, question);
+    if (question.includes("최형우")) assert.equal(result.answer.match(/\d{4}년/g)?.length, 8);
+  }
   for (const [question, fact] of [
     ["구자욱 2026년 골든글러브", /2026년\(시상 당시 SSG\)/],
     ["최형우 2025년 골든글러브", /2025년\(시상 당시 삼성\)/],
     ["김현수 한국시리즈 MVP 언제야", /2025년.*당시 LG/],
+    ["소형준 신인왕 출신이야?", /2020년/],
+    ["박민우 골글 수상 경험 있어?", /2019년/],
+    ["손아섭 골든글러브 받아본 적 있나", /2011년/],
+    ["최정 골든글러브 수상 년도", /2011년/],
+    ["양의지 골든글러브 다 알려줘", /2014년/],
+    ["오지환 한국시리즈 MVP 한 해", /2023년/],
+    ["문동주 신인왕 탄 년도 좀", /2023년/],
+    ["정철원 신인상 경력 있냐", /2022년/],
+    ["김도영 정규시즌 MVP 이력 좀", /2024년/],
+    ["이승엽 MVP 횟수 알려줄래", /1997년/],
+    ["최형우 골글 연도별로 정리해줘", /2011년/],
+    ["김현수 코시 MVP 해본 적 있어?", /2025년/],
+    ["김광현 MVP 타본 적 있어요?", /2008년/],
+    ["양현종 MVP 몇 차례였지", /2017년/],
+    ["오지환 골글 받은 시즌들", /2022년/],
+    ["김택연 신인왕 맞냐", /2024년/],
+    ["강민호 골글 수상 목록 보여줘", /2008년/],
+    ["서건창 MVP 된 해", /2014년/],
     ["오지환 한국시리즈 엠브이피 받은 적 있어?", /2023년.*당시 LG/],
     ["이승엽 MVP 받은 해", /1997년.*삼성.*1999년.*삼성.*2001년.*삼성.*2002년.*삼성.*2003년.*삼성/],
     ["문동주 신인왕이었어?", /2023년.*당시 한화/],

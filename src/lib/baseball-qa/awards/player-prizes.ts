@@ -6,9 +6,52 @@ const winners = new Set(table.rows.map(row => String(row[2])));
 const prize = /(?:한국시리즈|코시|ks)(?:최우수선수상?|mvp|엠브이피)|(?:정규시즌|정규리그|시즌|리그)?(?:최우수선수상?|mvp|엠브이피)|신인왕|신인상|골든글러브|골글/giu;
 const hold = { source: "history_hold", answer: "해당 선수의 수상 연도를 정확히 확인할 수 없습니다." } as const;
 
+// A title alone is a shorthand lookup. With more context require a question
+// about the award itself, not just a title modifying the player's name.
+function asksForAward(scope: string) {
+  if (/트레이드|이적|방출|지명|부상|수술|입단|계약|군대|입대|전역|복귀|나이|년생|년차/u.test(scope)) return false;
+  // A bare title query can contain a request, a time/count and inflections in
+  // any order. Strip those, but leave a different subject (e.g. 별명) intact.
+  const remainder = scope
+    .replace(/kbo|한국프로야구|선수|수상자?|시상|선정|이력|내역|기록|경력|경험|여부|유무/gu, "")
+    .replace(/언제|횟수|연도별?|년도별?|시즌|전부|모두|전체|통산|역대|지금까지|차례|몇|총|번째?|회|개|년/gu, "")
+    .replace(/혹시|아직|진짜|정말|알려|말해|보여|정리|궁금|받[은았는던]?|탔|탄|땄|딴|했|됐|된|해|적|거|것|게|있|없|맞|아니|못|안|다/gu, "");
+  if (/^[은는이가의도을를에야아어요지나까죠더라던냐임음였었인예줘주세봐좀으로]*$/u.test(remainder)) return true;
+  const text = scope.replace(/kbo|한국프로야구|선수/gu, "").replace(/^[은는이가의도을를에]+/u, "");
+  if (/^(?:수상자?)?(?:야|였어|였나|었어|었나|인가요?|지|죠|맞아|맞지|아니야|임|냐|예요|에요|알려줘)?$/u.test(text)) return true;
+  if (/수상(?:여부|횟수|이력|내역|기록|시기|연도|경력)|(?:받은|받았던|탄|탔던|수상한)(?:해|연도|년도|시즌)/u.test(text)) return true;
+  if (/^(?:통산|총|역대|수상|지금까지|전체)*(?:언제(?:야|지|예요|인가요|였어|였지|죠|임|에요|인지알려줘)?$|언제(?:받|탔|땄|수상|됐|선정)|몇(?:년|시즌|번|회|개|차례))/u.test(text)) return true;
+  // A predicate about winning, not the adjective in “신인왕 받았던 문동주 키”.
+  return /(?:받았|탔|땄|수상했|선정됐|됐)(?!던)|받은적|탄적|수상한적|수상자맞|수상자였/u.test(text)
+    || /^(?:수상)?(?:있|없|맞|아니|였|었)/u.test(text);
+}
+
+// Strip only a leading title for the roster's name-first lookup.
+export function withoutPrizeTitle(question: string) {
+  const q = question.replace(/\s/gu, "");
+  const term = q.match(prize)?.[0];
+  return term && q.startsWith(term) ? q.slice(term.length).replace(/^(?:받은|수상자|출신)/u, "") : question;
+}
+
+// Only a verified positive row may substitute for missing profile evidence.
+export function awardProfileFallback(question: string, player: PlayerRef) {
+  const q = question.normalize("NFKC").replace(/[\s?!.,~]/gu, "");
+  const term = q.match(prize)?.[0];
+  if (!term || !q.includes(player.name)) return null;
+  const rest = q.replace(term, "").replace(player.name, "");
+  if (!/^(?:받은|수상자|출신)?(?:은|는|이|가)?(?:어떤선수(?:야|인가요|예요|에요|인지알려줘)?|(?:선수)?소개(?:해줘|해주세요)?|프로필(?:알려줘)?)$/u.test(rest)) return null;
+  const result = lookupPrize(`${player.name} ${term}`, [player], true);
+  return result?.source === "kbo_structured"
+    ? `선수 소개 대신 확인된 수상 내역을 알려드릴게요. ${result.answer}` : null;
+}
+
 // This lookup is the inverse of the season→winner lookup. Never fall through
 // to the current-season winner if the named player's identity is ambiguous.
 export function playerPrizeYears(question: string, players: PlayerRef[]) {
+  return lookupPrize(question, players, false);
+}
+
+function lookupPrize(question: string, players: PlayerRef[], requireWin: boolean) {
   const q = question.normalize("NFKC").toLowerCase().replace(/[\s?!.,~]/gu, "");
   const matches = q.match(prize);
   if (!matches) return null;
@@ -29,7 +72,7 @@ export function playerPrizeYears(question: string, players: PlayerRef[]) {
   // A title before a player's name need not scope the stats to the award season.
   if (detail === "성적") {
     const atAward = /(?<!어)때|당시|받(?:은|던|았던)(?:해|시즌)|받고|수상한해|수상한시즌|수상시즌|수상연도|탔던해|탄해/u.test(rest)
-      || q.includes(`${term}시즌`) || /(?:으?로|치고|찍고|기록하고)(?:됐|되|받|탔|수상)/u.test(rest);
+      || q.includes(`${term}시즌`) || /(?:으?로|치고|찍고|하고|쳐서|넘겨서?|넘기고|거두고|올리고|때리고|해서)(?:됐|되|받|탔|수상)/u.test(rest);
     if (!atAward) return null;
   }
   if (detail) return { ...hold, answer: `수상 연도 자료만으로는 질문하신 ${detail} 정보를 확인할 수 없습니다.` };
@@ -41,10 +84,14 @@ export function playerPrizeYears(question: string, players: PlayerRef[]) {
   if (year !== null && (year < 1982 || year > table.through || /부터|까지|이후|이전|당시|년생|년차|월|일자|전후|다음해|[∼–-]/u.test(rest) || /\d(?:년도?|시즌)?\s*~/u.test(question))) return hold;
   const scope = season ? rest.replace(season[0], "") : rest;
   if (targets.length !== 1 || matches.length !== 1 || /\d|올해|이번|작년|지난|내년|올시즌|최근|최초|처음|마지막|몇월|며칠|몇일|[~∼]/u.test(scope)) return hold;
+  // A leading title may describe the player. For name-first queries preserve
+  // the established lookup after the shared scope and stat guards above.
+  if (q.indexOf(term) < q.indexOf(name.toLowerCase()) && !asksForAward(scope)) return null;
   const kind = /신인/u.test(term) ? "rookie" : /골/u.test(term) ? "gg" : /한국시리즈|코시|ks/u.test(term) ? "ks" : "mvp";
   // Report rows under the registered name, not a career total attributed to one identity.
   const rows = table.rows.filter(([key,, who]) => key === kind && who === name)
     .sort((a, b) => Number(a[1]) - Number(b[1]));
+  if (requireWin && !rows.length) return null;
   const inSeason = rows.filter(row => Number(row[1]) === year);
   const correction = year !== null && rows.length > 0 && !inSeason.length ? `${year}년이 아니라 ` : "";
   const entries = (inSeason.length ? inSeason : rows).map(([, year,, club]) => `${year}년(${kind === "gg" ? "시상 당시" : "당시"} ${club})`);
