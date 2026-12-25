@@ -15,7 +15,7 @@ function asksForAward(scope: string) {
   const remainder = scope
     .replace(/kbo|한국프로야구|선수|수상자?|시상|선정|이력|내역|기록|경력|경험|여부|유무/gu, "")
     .replace(/언제|횟수|연도별?|년도별?|시즌|전부|모두|전체|통산|역대|지금까지|차례|몇|총|번째?|회|개|년/gu, "")
-    .replace(/혹시|아직|진짜|정말|알려|말해|보여|정리|궁금|받[은았는던]?|탔|탄|땄|딴|했|됐|된|해|적|거|것|게|있|없|맞|아니|못|안|다/gu, "");
+    .replace(/혹시|아직|진짜|정말|알려|말해|보여|정리|궁금|그게|받[은았는던긴]?|탔|탄|땄|딴|했|됐|된|해|적|거|것|게|있|없|맞|아니|못|안|다/gu, "");
   if (/^[은는이가의도을를에야아어요지나까죠더라던냐임음였었인예줘주세봐좀으로]*$/u.test(remainder)) return true;
   const text = scope.replace(/kbo|한국프로야구|선수/gu, "").replace(/^[은는이가의도을를에]+/u, "");
   if (/^(?:수상자?)?(?:야|였어|였나|었어|었나|인가요?|지|죠|맞아|맞지|아니야|임|냐|예요|에요|알려줘)?$/u.test(text)) return true;
@@ -56,7 +56,10 @@ function lookupPrize(question: string, players: PlayerRef[], requireWin: boolean
   const matches = q.match(prize);
   if (!matches) return null;
   const names = new Set([...winners, ...players.map(p => p.name)]);
-  const hits = [...names].filter(n => n.length >= 2 && q.includes(n.toLowerCase()));
+  // Keep 수상 separate so the last two syllables of a name plus 수 cannot
+  // become a second roster hit (유한준 수상 → 한준수).
+  const subject = q.replace(/수상/gu, " ");
+  const hits = [...names].filter(n => n.length >= 2 && subject.includes(n.toLowerCase()));
   const targets = hits.filter(n => !hits.some(other => other !== n && other.includes(n)));
   if (!targets.length) return null;
   const name = targets[0];
@@ -84,6 +87,15 @@ function lookupPrize(question: string, players: PlayerRef[], requireWin: boolean
   if (year !== null && (year < 1982 || year > table.through || /부터|까지|이후|이전|당시|년생|년차|월|일자|전후|다음해|[∼–-]/u.test(rest) || /\d(?:년도?|시즌)?\s*~/u.test(question))) return hold;
   const scope = season ? rest.replace(season[0], "") : rest;
   if (targets.length !== 1 || matches.length !== 1 || /\d|올해|이번|작년|지난|내년|올시즌|최근|최초|처음|마지막|몇월|며칠|몇일|[~∼]/u.test(scope)) return hold;
+  // 몇 번 달아 asks for a jersey, unlike 몇 번 받았어 (award count).
+  if (!requireWin && /^(?:출신|수상자|받은)?[은는이가]?(?:등번호)?몇번(?:을)?(?:달아(?:요)?|달고있어(?:요)?|써(?:요)?)$/u.test(rest)) {
+    const roster = players.filter(player => player.name === name);
+    const number = roster.length === 1 ? roster[0].backNo : null;
+    if (number && /^\d{1,3}$/u.test(number)) {
+      return { source: "kbo_structured" as const, answer: `${name} 선수의 등번호는 ${number}번입니다.` };
+    }
+    return { ...hold, answer: `현재 KBO 로스터에서 ${name} 선수의 등번호를 확인할 수 없습니다.` };
+  }
   // A leading title may describe the player. For name-first queries preserve
   // the established lookup after the shared scope and stat guards above.
   if (q.indexOf(term) < q.indexOf(name.toLowerCase()) && !asksForAward(scope)) return null;

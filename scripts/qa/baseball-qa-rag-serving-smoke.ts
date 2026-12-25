@@ -312,6 +312,24 @@ async function run(): Promise<void> {
     const { deps } = makeDeps();
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
   }
+  // A name can overlap the next word in compacted queries (박정현 + 수상 → 정현수).
+  {
+    const { deps } = makeDeps({ loadPlayers: async () => ["정현수", "한준수", "김도영"].map((name, i) =>
+      ({ ...MOON, name, kboId: String(50001 + i), backNo: "5" })) });
+    for (const [question, fact] of [
+      ["MVP 김재환 언제였지 그게", /2018년/],
+      ["골글 허경민 받긴 했어?", /2018년/],
+      ["신인왕 박정현 수상 시즌", /1989년.*태평양/],
+      ["골든글러브 유한준수상연도", /2015년.*KT/],
+      ["MVP 김도영 몇 번 받았어", /2024년.*2026년/],
+      ["MVP 김도영 몇 번 달아?", /등번호.*5번/],
+      ["MVP 이정후 몇 번 달아", /등번호.*확인할 수 없/],
+    ] as const) {
+      const result = await answerQuestion("u1", question, deps);
+      assert.match(result.answer, fact, question);
+    }
+    assert.equal((await answerQuestion("u1", "신인왕 박정현 정현수 수상 이력", deps)).source, "history_hold");
+  }
   // Title-first queries: colloquial award history, counts and confirmed absences.
   for (const [question, fact] of [
     ["신인왕 강백호 언제였더라", /2018년/],
