@@ -5193,7 +5193,7 @@ function reservedPlayerQuestion(question: string): boolean {
   const tokens = questionTokens(q);
   return hasCareerMetricTerm(q) || isRankAsk(q) || NUMERIC_VALUE_ASK.test(q) ||
     STAT_WORDS.some(word => tokenMatches(tokens, word)) ||
-    /실책|성적|순위|등번호|체중|몸무게|나이|연봉|몸값|통산|우승|이적|트레이드|계약|입단|소속|[12]군\s*(?:갔|내려갔)/u.test(q);
+    /실책|성적|순위|등번호|체중|몸무게|나이|연봉|몸값|통산|우승|이적|트레이드(?!\s*징크스)|계약|입단|소속|[12]군\s*(?:갔|내려갔)/u.test(q);
 }
 
 // Snapshot prose is not evidence of current fitness, selection or future deals.
@@ -5324,12 +5324,12 @@ async function answerPlayerDescriptiveQuestion(
   //   복합·서술 포함)이든 LLM 이 블록 데이터 안에서 답하고, 모르는 건 모른다고 말하는
   //   것이 unsure 상용구보다 낫다("잘못을 지적하니 모르겠다고 나오는 건 더 문제").
   // Check the final, sanitized window, even if the search adapter skipped projection.
-  if (event && !evidence.some(row => event.focus(row.content))) {
+  if (event && !event.requiresDirect && !evidence.some(row => event.focus(row.content))) {
     // Re-rank once with the original projector, before consuming the LLM boundary.
     return answerPlayerDescriptiveQuestion(userId, question, questionNorm, candidate, remaining,
       deps, extras, numericQuestion, verifiedTransfer, rosterAnswer, rosterNumber, true);
   }
-  if (!evidence.length && originProject) {
+  if (!evidence.length && (originProject || event?.requiresDirect)) {
     return settleThroughDurableBoundary({ source: "unsure", answer: RAG_NEUTRAL_HOLD }, RAG_NEUTRAL_HOLD,
       { userId, question, questionNorm, remaining, deps });
   }

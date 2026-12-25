@@ -29,18 +29,28 @@ export function playerEventScope(question: string, playerName: string) {
   const qualifier = before.includes(name)
     ? before.replace(name, "").replace(/^(?:선수)?(?:에게|한테|은|는|이|가|의)?/u, "") : before;
   const target = `${qualifier.replace(/^2년차$/u, "소포모어")}징크스`;
+  const tradeJinx = jinx && qualifier === "트레이드";
   const focus = (text: string) => {
+    if (tradeJinx) return /트레이드(?:되(?:는|던|었던)|된|를?당하는)?징크스/u.test(compact(text));
     if (jinx) return compact(text).includes(target);
     return game ? text.match(GAME)?.includes(game) === true : text.includes(topic);
   };
-  const transform = (raw: string) => {
+  const opening = game === "개막전" && !jinx;
+  const minors = /[23이삼]\s*군|퓨처스|육성군/u;
+  const minorAsk = minors.test(question);
+  const transform = (raw: string, chapterYear?: string) => {
+    if (tradeJinx && !focus(raw)) return "";
+    if (opening && (!focus(raw) || minors.test(raw) !== minorAsk)) return "";
+    if (opening && minorAsk) raw = raw.replace(/2\s*군/gu, "퓨처스");
     // Both halves of a contrast matter, even when only the lead names the event.
     if (jinx && (game || qualifier.endsWith("전")) && raw.includes("징크스") && !focus(raw)) return "";
     const gamesInText = raw.match(GAME);
+    // A back-reference continues an earlier jinx; it does not name this game.
+    if (jinx && gamesInText && /(?:^|\s)(?:그|이|해당|이런)\s*징크스/u.test(raw)) return "";
     if (game && gamesInText && (new Set(gamesInText).size !== 1 || !focus(raw) || uncertain.test(raw))) return "";
     if (raw.includes(MASK)) return raw;
     const years = raw.match(YEAR) ?? [];
-    if (requested.length && (years.length || focus(raw)) && (years.length !== 1 || years[0] !== requested[0])) return "";
+    if (!chapterYear && requested.length && (years.length || focus(raw)) && (years.length !== 1 || years[0] !== requested[0])) return "";
     if (!/\p{N}/u.test(raw)) return raw;
     // Keep surrounding prose, never a box score, a table or a magnitude claim.
     if (/[|｜]/u.test(raw)) return "";
@@ -50,19 +60,40 @@ export function playerEventScope(question: string, playerName: string) {
     return sentence;
   };
   const sentence = Object.assign(transform, { focus });
-  const project = Object.assign((row: RagEvidence) => projectPlayerDescriptiveRow(row, false, sentence),
-    { prioritizes: focus });
+  const project = Object.assign((row: RagEvidence) => {
+    // Season chapters are normally record-only. Admit only direct opening-day
+    // prose from the chapter itself, never nested tables or other games.
+    if (opening && !minorAsk && minors.test(row.sectionPath)) return "";
+    const chapter = opening && row.sectionPath.match(/\/선수 경력\/(\d{4})년$/u);
+    if (!chapter) return projectPlayerDescriptiveRow(row, false, sentence);
+    if (requested.length && requested[0] !== chapter[1]) return "";
+    const direct = Object.assign((text: string) => {
+      if (!focus(text) || /[|｜]/u.test(text)) return "";
+      const years = text.match(YEAR) ?? [];
+      if (years.some(y => y !== chapter[1])) return "";
+      // 출전해 is a verb, not 전해 (previous year). Preserve the event
+      // without letting the numeric mask swallow a positive hit or its negation.
+      const prose = text.replace(/출전해(?=\s)/gu, "출전하여")
+        .replace(/(?<![\d.])0(안타|타점|득점)/gu, "무$1")
+        .replace(/(?<![\d.])[1-9]\d*(?=안타|타점|득점)/gu, "");
+      return transform(prose, chapter[1]);
+    }, { focus });
+    return projectPlayerDescriptiveRow({ ...row, sectionPath: row.sectionPath.slice(0, chapter.index) + "/선수 경력" }, false, direct);
+  }, { prioritizes: opening
+    ? (text: string) => focus(text) && /출전|등판|안타|타점|득점|홈런|도루|선발로|대주자|탈삼진|호투|실점/u.test(text)
+    : focus });
   function unsafeAnswer(answer: string, rows: RagEvidence[]) {
     if (/수치(?:는|가|를|의|값은?)?비공개|비공개(?:된)?수치/u.test(compact(answer))) return true;
+    if (opening && minorAsk !== minors.test(answer)) return true;
     if (jinx) {
       // A nearby game is not itself the name of the jinx.
       const namedGames = (s: string) => [...compact(s).matchAll(GAME)]
         .filter(m => /^징크스/u.test(m.input.slice(m.index + m[0].length)))
         .map(m => m[0]);
       const supported = new Set(rows.flatMap(row => namedGames(row.content)));
-      if (namedGames(answer).some(g => !supported.has(g))) return true;
+      if (compact(answer).match(GAME)?.some(g => !supported.has(g))) return true;
     }
     return AWARD.test(answer) || answer.includes("수상");
   }
-  return { project, unsafeAnswer, focus };
+  return { project, unsafeAnswer, focus, requiresDirect: opening || tradeJinx };
 }
