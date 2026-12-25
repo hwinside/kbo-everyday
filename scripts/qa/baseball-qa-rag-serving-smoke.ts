@@ -218,6 +218,19 @@ async function run(): Promise<void> {
   // An award can describe the player, not the period of the requested stats.
   for (const question of [
     "신인왕 문동주 올해 성적 어때", "MVP 김도영 올해 홈런 몇 개야",
+    "MVP 김도영 홈런 몇 개야",
+    "MVP 김도영 2024년 홈런 몇 개야",
+    "골든글러브 박민우 타율 얼마야",
+    "신인왕 강백호 2018년 타율 알려줘",
+    "신인왕 허인서 성적 알려줘",
+    "골글 포수 양의지 홈런 몇 개",
+    "MVP 구자욱 타점 알려줘",
+    "신인왕 문동주 평균자책점",
+    "신인왕 소형준 몇 승이야",
+    "골든글러브 수상자 김주원 도루 몇 개야",
+    "신인왕 문동주 지난 시즌 성적",
+    "MVP 김도영 올 시즌 도루",
+    "MVP 김도영 2024시즌 타율",
     "골든글러브 받은 양의지 요즘 타율 어때", "골글 받은 김주원 이번 시즌 도루 몇 개야",
   ]) assert.equal(playerPrizeYears(question, [{ name: "김주원", kboId: "51105" }]), null, question);
   for (const [question, reason] of [
@@ -225,6 +238,11 @@ async function run(): Promise<void> {
     ["이정후 MLB MVP 받은 해", /해외/],
     ["이승엽 NPB MVP 받았어?", /해외/],
     ["양현종 MVP 받은 해에 몇 승 했어", /성적/],
+    ["김도영 MVP 시즌 타율", /성적/],
+    ["문동주 신인왕 시즌 평균자책점", /성적/],
+    ["김도영 홈런 몇 개로 MVP 됐어", /성적/],
+    ["김도영 MVP 타율 몇으로 받았어", /성적/],
+    ["김도영 몇 개로 MVP 됐어", /성적/],
     ["김도영 MVP 때 홈런 몇 개였어", /성적/],
     ["양현종 MVP 받은 해 성적과 올해 성적 비교", /성적/],
     ["이정후 MLB MVP 올해 성적 어때", /해외/],
