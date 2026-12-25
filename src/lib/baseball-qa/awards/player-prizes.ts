@@ -9,7 +9,14 @@ const hold = { source: "history_hold", answer: "해당 선수의 수상 연도�
 // A title alone is a shorthand lookup. With more context require a question
 // about the award itself, not just a title modifying the player's name.
 function asksForAward(scope: string) {
-  if (/트레이드|이적|방출|지명|부상|수술|입단|계약|군대|입대|전역|복귀/u.test(scope)) return false;
+  if (/트레이드|이적|방출|지명|부상|수술|입단|계약|군대|입대|전역|복귀|나이|년생|년차/u.test(scope)) return false;
+  // A bare title query can contain a request, a time/count and inflections in
+  // any order. Strip those, but leave a different subject (e.g. 별명) intact.
+  const remainder = scope
+    .replace(/kbo|한국프로야구|선수|수상자?|시상|선정|이력|내역|기록|경력|경험|여부|유무/gu, "")
+    .replace(/언제|횟수|연도별?|년도별?|시즌|전부|모두|전체|통산|역대|지금까지|차례|몇|총|번째?|회|개|년/gu, "")
+    .replace(/혹시|아직|진짜|정말|알려|말해|보여|정리|궁금|받[은았는던]?|탔|탄|땄|딴|했|됐|된|해|적|거|것|게|있|없|맞|아니|못|안|다/gu, "");
+  if (/^[은는이가의도을를에야아어요지나까죠더라던냐임음였었인예줘주세봐좀으로]*$/u.test(remainder)) return true;
   const text = scope.replace(/kbo|한국프로야구|선수/gu, "").replace(/^[은는이가의도을를에]+/u, "");
   if (/^(?:수상자?)?(?:야|였어|였나|었어|었나|인가요?|지|죠|맞아|맞지|아니야|임|냐|예요|에요|알려줘)?$/u.test(text)) return true;
   if (/수상(?:여부|횟수|이력|내역|기록|시기|연도|경력)|(?:받은|받았던|탄|탔던|수상한)(?:해|연도|년도|시즌)/u.test(text)) return true;

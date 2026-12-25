@@ -250,6 +250,14 @@ async function run(): Promise<void> {
     "골글 박찬호 이적 언제 됐어",
     "신인왕 문동주 언제 지명됐어",
     "MVP 김도영 부상 언제였어",
+    "골글 오지환 몇 년생이야",
+    "신인왕 강백호 나이",
+    "MVP 김도영 몇 년차야",
+    "MVP 구자욱 등장곡",
+    "신인왕 김택연 구종",
+    "MVP 김도영 등번호",
+    "골글 박민우 응원가 있어?",
+    "신인왕 강백호 결혼 언제 했어",
     "MVP 김도영 홈런 몇 개야",
     "MVP 김도영 언제 데뷔했어", "신인왕 받았던 문동주 키", "MVP 김도영 별명 몇 개야",
     "MVP 김도영 소개해줘", "MVP 김도영 별명이 뭐야", "MVP 김도영 어느 팀이야", "신인왕 문동주 키 몇이야", "신인왕 출신 강백호 나이 몇 살이야",
@@ -303,6 +311,33 @@ async function run(): Promise<void> {
   for (const question of ["문보경 월간 MVP 언제야", "문보경 신인왕 후보였어?", "문보경 한국시리즈 MVP와 골든글러브 수상 연도"]) {
     const { deps } = makeDeps();
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
+  }
+  // Title-first queries: colloquial award history, counts and confirmed absences.
+  for (const [question, fact] of [
+    ["신인왕 강백호 언제였더라", /2018년/],
+    ["MVP 린드블럼 언제 했어", /2019년/],
+    ["신인왕 정우영 수상 시즌", /2019년/],
+    ["골든글러브 김하성 횟수", /2018년/],
+    ["골글 홍창기 횟수 알려줘", /2021년/],
+    ["골든글러브 손아섭 전부 보여줘", /2011년/],
+    ["MVP 이대호 이력 정리해줘", /2010년/],
+    ["신인왕 이의리 받은 거 맞지", /2021년/],
+    ["골글 박해민 받은 거 맞아?", /수상 기록이 없/],
+    ["골글 문보경 아직 없지?", /수상 기록이 없/],
+    ["골든글러브 최형우 전부 알려줘", /2011년.*2025년/],
+    ["신인왕 김택연 수상 연도가 언제야", /2024년/],
+    ["골글 오지환 통산 횟수 좀", /2022년.*2023년/],
+    ["MVP 페디 언제 탔더라", /2023년/],
+    ["골글 강민호 내역 모두 보여줘", /2008년/],
+    ["신인왕 양의지 언제 됐더라", /2010년/],
+    ["골글 최정 연도별로 정리해줘", /2011년/],
+    ["MVP 김도영 수상 경험 있나요", /2024년/],
+  ] as const) {
+    const { deps } = makeDeps({ loadPlayers: async () => [MOON, { name: "박해민", kboId: "62415" }] });
+    const result = await answerQuestion("u1", question, deps);
+    assert.equal(result.source, "kbo_structured", question);
+    assert.match(result.answer, fact, question);
+    if (question.includes("최형우")) assert.equal(result.answer.match(/\d{4}년/g)?.length, 8);
   }
   for (const [question, fact] of [
     ["구자욱 2026년 골든글러브", /2026년\(시상 당시 SSG\)/],
