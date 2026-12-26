@@ -314,11 +314,13 @@ async function run(): Promise<void> {
   }
   // A name can overlap the next word in compacted queries (박정현 + 수상 → 정현수).
   {
-    const { deps } = makeDeps({ loadPlayers: async () => ["정현수", "한준수", "김도영"].map((name, i) =>
+    const { deps } = makeDeps({ loadPlayers: async () => ["정현수", "한준수", "김도영", "김민", "김민수"].map((name, i) =>
       ({ ...MOON, name, kboId: String(50001 + i), backNo: "5" })) });
     for (const [question, fact] of [
       ["MVP 김재환 언제였지 그게", /2018년/],
       ["골글 허경민 받긴 했어?", /2018년/],
+      ["골글 김현수 상 받았어?", /김현수 이름으로.*2008년.*2020년/],
+      ["골글 김민수 상 받았어?", /김민수 이름으로.*수상 기록이 없습니다/],
       ["신인왕 박정현 수상 시즌", /1989년.*태평양/],
       ["골든글러브 유한준수상연도", /2015년.*KT/],
       ["MVP 김도영 몇 번 받았어", /2024년.*2026년/],

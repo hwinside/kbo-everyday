@@ -52,13 +52,16 @@ export function playerPrizeYears(question: string, players: PlayerRef[]) {
 }
 
 function lookupPrize(question: string, players: PlayerRef[], requireWin: boolean) {
-  const q = question.normalize("NFKC").toLowerCase().replace(/[\s?!.,~]/gu, "");
+  const normalized = question.normalize("NFKC").toLowerCase();
+  const compact = (text: string) => text.replace(/[\s?!.,~]/gu, "");
+  const q = compact(normalized);
   const matches = q.match(prize);
   if (!matches) return null;
   const names = new Set([...winners, ...players.map(p => p.name)]);
   // Keep 수상 separate so the last two syllables of a name plus 수 cannot
   // become a second roster hit (유한준 수상 → 한준수).
-  const subject = q.replace(/수상/gu, " ");
+  // Split before compacting: 김현수 상 must keep the last syllable of 김현수.
+  const subject = compact(normalized.replace(/수상/gu, "|"));
   const hits = [...names].filter(n => n.length >= 2 && subject.includes(n.toLowerCase()));
   const targets = hits.filter(n => !hits.some(other => other !== n && other.includes(n)));
   if (!targets.length) return null;
