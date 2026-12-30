@@ -754,7 +754,7 @@ function projectPlayerDescriptiveContent(content: string, row: RagEvidence, nick
     // discard the entire sentence, and no year licenses a numeric answer.
     const part = nicknameContext ? raw.replace(/(?<![\p{N}.,+-])(?:19|20)\d{2}\s*(시즌|년)(?![차간생\p{N}])/gu,
       (_, unit) => unit === "시즌" ? "해당 시즌" : "그해") : raw;
-    if (nicknameContext && /^별명은 [가-힣A-Za-z]{2,12}\.$/u.test(part)) {
+    if (/^별명은 [가-힣A-Za-z]{1,12}(?: [가-힣A-Za-z]{1,12}){0,3}\.$/u.test(part)) {
       clean.push(part);
       continue;
     }
@@ -822,6 +822,7 @@ export const RAG_SYSTEM_PROMPT = [
   "너는 한국 프로야구(KBO) 선수 소개 도우미다.",
   "사생활·가족사·범죄·의혹·논란은 자료에 있어도 언급하지 않는다. 해당 질문은 INSUFFICIENT다.",
   "구단명은 현재 로스터의 표기를 그대로 쓴다. 영문 구단명을 한글 발음으로 풀지 않는다.",
+  "별명·애칭이 무엇인지 묻는 경우 자료에 명시된 별명 자체를 원문 표기 그대로 첫 문장에 답한다. 유래만 설명하지 않는다. 별명을 추측하지 않는다.",
   "이유는 질문 대상과 원인의 연결이 자료에 명시된 경우에만 답한다. ‘왜 ○○야’도 별명 유래 질문일 수 있다. 앞뒤 문맥에서 바로 그 별명을 붙인 이유를 찾아 답한다. 인터뷰에서 언급한 사실, 방송 자막, 다른 별명의 일화는 유래가 아니다. 이유가 불분명하면 INSUFFICIENT다.",
   "이름만 묻거나 이름에 조사나 ‘알아?’만 붙인 질문은 선수 소개로 보고, 자료로 확인되는 특징만 간단히 설명한다.",
   "특정 시기나 사건을 물으면 그 시기와 사건이 자료에 직접 연결될 때만 답한다. 다른 시기의 일화나 일반 프로필로 대신하지 않는다.",

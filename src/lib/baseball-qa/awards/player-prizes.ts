@@ -91,8 +91,12 @@ function lookupPrize(question: string, players: PlayerRef[], requireWin: boolean
   const scope = season ? rest.replace(season[0], "") : rest;
   if (targets.length !== 1 || matches.length !== 1 || /\d|올해|이번|작년|지난|내년|올시즌|최근|최초|처음|마지막|몇월|며칠|몇일|[~∼]/u.test(scope)) return hold;
   // 몇 번 달아 asks for a jersey, unlike 몇 번 받았어 (award count).
-  if (!requireWin && /^(?:출신|수상자|받은)?[은는이가]?(?:등번호)?몇번(?:을)?(?:달아(?:요)?|달고있어(?:요)?|써(?:요)?)$/u.test(rest)) {
+  if (!requireWin && /^(?:출신|수상자|받은)?[은는이가]?(?:등번호)?몇번(?:을)?(?:달아|달고(?:있어|뛰어)|달았어|다니|써|썼어|쓰고있어)(?:요)?$/u.test(rest)) {
     const roster = players.filter(player => player.name === name);
+    if (roster.length > 1 && roster.every(p => p.team && p.backNo && /^\d{1,3}$/u.test(p.backNo))) {
+      const entries = roster.map(p => `${p.team} ${p.backNo}번`);
+      return { source: "kbo_structured" as const, answer: `현재 KBO 로스터에서 ${name} 선수의 등번호는 ${entries.join(", ")}입니다.` };
+    }
     const number = roster.length === 1 ? roster[0].backNo : null;
     if (number && /^\d{1,3}$/u.test(number)) {
       return { source: "kbo_structured" as const, answer: `${name} 선수의 등번호는 ${number}번입니다.` };

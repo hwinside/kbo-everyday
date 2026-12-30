@@ -312,6 +312,20 @@ async function run(): Promise<void> {
     const { deps } = makeDeps();
     assert.equal((await answerQuestion("u1", question, deps)).source, "history_hold", question);
   }
+  {
+    const { deps } = makeDeps({ loadPlayers: async () => [
+      { name: "양현종", kboId: "50001", team: "KIA", backNo: "54" },
+      { name: "양현종", kboId: "50002", team: "키움", backNo: "60" },
+    ] });
+    for (const verb of ["달아", "달고 뛰어", "달았어", "다니", "썼어", "쓰고 있어"]) {
+      const { answer } = await answerQuestion("u1", `MVP 양현종 몇 번 ${verb}?`, deps);
+      assert.match(answer, /KIA 54번/);
+      assert.match(answer, /키움 60번/);
+    }
+    for (const verb of ["탔어", "받았어", "이야"]) {
+      assert.match((await answerQuestion("u1", `MVP 양현종 몇 번${verb}?`, deps)).answer, /2017년/);
+    }
+  }
   // A name can overlap the next word in compacted queries (박정현 + 수상 → 정현수).
   {
     const { deps } = makeDeps({ loadPlayers: async () => ["정현수", "한준수", "김도영", "김민", "김민수"].map((name, i) =>
@@ -508,6 +522,17 @@ async function run(): Promise<void> {
     assert.match(seen, clue, question);
     assert.doesNotMatch(seen, /인터뷰|홈런|[0-9]/);
     assert.equal(result.source, "unsure");
+  }
+  for (const [name, alias] of [["김도영", "더 영 킹"], ["문보경", "문학 소년"]]) {
+    const question = `MVP ${name} 별명이 뭐야`;
+    const player = PLAYERS.find(p => p.name === name)!;
+    let seen = "";
+    const { deps } = makeDeps({ loadPlayers: async () => [player],
+      searchRag: async () => [{ ...MOON_EVIDENCE, pageTitle: player.name, canonicalUrl: `https://namu.wiki/w/${encodeURIComponent(name)}`, content: `별명은 ${alias}. 팬들이 응원하는 의미로 지어 준 별명이다.` }],
+      callRagLlm: async (_, rows) => { seen = rows[0].content; return { text: JSON.stringify({ status: RAG_INSUFFICIENT_SENTINEL }), inputTokens: 1, outputTokens: 1 }; } });
+    await answerQuestion("u1", question, deps);
+    assert.ok(seen.includes(alias), `${question}: ${seen}`);
+    assert.match(RAG_SYSTEM_PROMPT, /별명 자체/);
   }
   // A wh-question alone is not evidence that its object is a nickname.
   for (const [name, topic] of [["원태인", "주무기가"], ["박승규", "롤모델이"], ["손주영", "제일 좋은 공이"],
